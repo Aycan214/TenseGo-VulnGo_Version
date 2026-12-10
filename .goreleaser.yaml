@@ -1,0 +1,68 @@
+version: 2
+
+project_name: vulngo
+
+# No `go mod tidy` here: a release must build exactly what was committed.
+before:
+  hooks:
+    - go test ./...
+
+builds:
+  - id: vulngo
+    main: .
+    binary: vulngo
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/Errtu0/vulngo/internal/version.Version={{.Version}}
+
+archives:
+  - id: vulngo-archive
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+
+homebrew_casks:
+  - name: vulngo
+    binaries:
+      - vulngo
+    skip_upload: "{{ if not .Env.HOMEBREW_TAP_GITHUB_TOKEN }}true{{ end }}"
+    repository:
+      owner: Errtu0
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/Errtu0/vulngo
+    description: "Launch preflight: security, privacy/GDPR, SEO, accessibility, performance and email/domain checks across your whole site, with a readiness score before you go live"
+
+scoops:
+  - name: vulngo
+    skip_upload: "{{ if not .Env.HOMEBREW_TAP_GITHUB_TOKEN }}true{{ end }}"
+    repository:
+      owner: Errtu0
+      name: scoop-bucket
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/Errtu0/vulngo
+    description: "Launch preflight: security, privacy/GDPR, SEO, accessibility, performance and email/domain checks across your whole site, with a readiness score before you go live"

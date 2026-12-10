@@ -1,0 +1,7 @@
+# URLs of the "old site", for: vulngo http://127.0.0.1:8088 --old-urls examples/vulnerable-app/old-urls.txt
+https://old-shop.example.com/
+https://old-shop.example.com/about
+https://old-shop.example.com/about-us.html
+https://old-shop.example.com/register
+https://old-shop.example.com/blog/launch-news
+https://old-shop.example.com/products/handmade-mug

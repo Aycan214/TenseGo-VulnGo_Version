@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Run gofmt -w on:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: Check go.mod is tidy
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+      - name: Build
+        run: go build -o vulngo .
+
+      # End-to-end: scan the intentionally vulnerable demo app. It must find
+      # critical issues, so the gate has to fail with exit code 1.
+      - name: Smoke test against the demo app
+        run: |
+          go run ./examples/vulnerable-app &
+          for i in $(seq 1 50); do
+            curl -fs -o /dev/null http://127.0.0.1:8088/ && break
+            sleep 0.2
+          done
+          set +e
+          ./vulngo http://127.0.0.1:8088 --fail-on critical --output-format json,sarif --output-dir smoke --old-urls examples/vulnerable-app/old-urls.txt
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then
+            echo "expected exit code 1 (gate failed), got $code"; exit 1
+          fi
+          jq -e '.summary.by_severity.critical >= 2' smoke/vulngo-report.json
+          jq -e '.runs[0].results | length > 0' smoke/vulngo-report.sarif
+          jq -e '.readiness.verdict == "not-ready" and .readiness.score <= 39' smoke/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("seo.noindex") and index("libraries.vulnerable") and index("exposure.log-file")' smoke/vulngo-report.json
+          jq -e '.checks[] | select(.id == "domain") | .status == "n/a"' smoke/vulngo-report.json
+          # Every check either ran or doesn't apply: nothing is left "could not run".
+          jq -e '[.checks[] | select(.status == "skipped" or .status == "error")] | length == 0' smoke/vulngo-report.json
+          jq -e '.summary.pages >= 3 and (.pages | length) == .summary.pages' smoke/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("privacy.consent-missing") and index("accessibility.img-alt-missing") and index("seo.duplicate-title")' smoke/vulngo-report.json
+          jq -e '[.readiness.categories[].category] | index("privacy") and index("accessibility")' smoke/vulngo-report.json
+          # GitHub's Ubuntu runners have Chrome, so browser mode runs too.
+          jq -e '.checks[] | select(.id == "vitals") | .status == "ok"' smoke/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("contrast.text") and index("runtime.js-errors") and index("runtime.failed-requests")' smoke/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("mobile.horizontal-scroll") and index("assets.oversized-images") and index("assets.font-display")' smoke/vulngo-report.json
+          jq -e '[.findings[] | select(.rule_id == "wcag.violation") | .title] | any(contains("[list]"))' smoke/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("markup.jsonld-invalid") and index("content.test-content") and index("content.copyright-year")' smoke/vulngo-report.json
+          jq -e '[.findings[] | select(.rule_id == "endpoints.server-error" and .severity == "high")] | length == 1' smoke/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("leaks.password-get-form") and index("leaks.graphql-introspection") and index("leaks.token-in-url")' smoke/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("legal.newsletter-consent") and index("legal.form-notice-missing")' smoke/vulngo-report.json
+          jq -e '[.findings[] | select(.rule_id == "migration.missing-redirects" and .severity == "high")] | length == 1' smoke/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("migration.temporary-redirects") and index("migration.redirect-chains")' smoke/vulngo-report.json
+          # A report compared with itself has no differences.
+          ./vulngo diff --fail-on low smoke/vulngo-report.json smoke/vulngo-report.json | grep -q "Only in B (0)"
+
+      # Repo mode: generate the intentionally insecure demo project (fake keys
+      # are assembled at run time, never committed) and scan its code. Offline,
+      # so the result doesn't depend on the OSV database.
+      - name: Smoke test repo mode
+        run: |
+          go run ./examples/vulnerable-repo -out "$RUNNER_TEMP/demo-repo"
+          set +e
+          ./vulngo repo "$RUNNER_TEMP/demo-repo" --offline --fail-on high --output-format json,sarif --output-dir smoke-repo
+          code=$?
+          set -e
+          test "$code" -eq 1
+          jq -e '[.findings[].rule_id] | index("secrets.hardcoded") and index("history.secret") and index("sql.string-built") and index("routes.unauthenticated")' smoke-repo/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("passwords.weak-hash") and index("docker.db-port-exposed") and index("config.debug-enabled") and index("pii.cvv-stored")' smoke-repo/vulngo-report.json
+          jq -e '[.checks[] | select(.status != "ok")] | length == 0' smoke-repo/vulngo-report.json
+          jq -e '.summary.files > 5 and .repo != null' smoke-repo/vulngo-report.json
+          jq -e '[.runs[0].results[] | select(.locations[0].physicalLocation.region.startLine > 0)] | length > 10' smoke-repo/vulngo-report.sarif
+          ! grep -q "4eC39HqLyjWDarjtT1zdp7dc" smoke-repo/vulngo-report.json

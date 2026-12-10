@@ -1,0 +1,35 @@
+# Compiled binaries
+*.exe
+*.dll
+*.so
+*.dylib
+dist/
+bin/
+/vulngo
+
+# Generated reports
+vulngo-reports/
+vulngo-report-*.html
+vulngo-report-*.json
+vulngo-report-*.sarif
+smoke/
+smoke-repo/
+coverage.out
+*.cov
+
+# Editor backups and local settings
+*~
+*.bak
+.claude/
+.env
+.env.*
+!.env.example
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Internal planning notes (not published)
+docs/eksik-tablosu.md

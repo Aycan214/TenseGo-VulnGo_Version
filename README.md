@@ -183,10 +183,11 @@ go build -o vulngo .        # Windows: go build -o vulngo.exe .
 ## Your first scan
 
 ```bash
-vulngo                                              # interactive: asks for a URL and/or a code folder
+vulngo                                              # interactive: asks for a URL and/or the code
 vulngo https://staging.example.com                  # scan a site
 vulngo https://staging.example.com --html report.html   # plus a report to open in the browser or share
-vulngo repo ./my-app                                # scan the source code
+vulngo repo ./my-app                                # scan the source code in a folder
+vulngo repo https://github.com/acme/shop            # ... or straight from GitHub, GitLab or Bitbucket
 vulngo https://staging.example.com --repo ./my-app  # site and code in one report
 vulngo diff staging.json production.json            # what differs between two environments
 ```
@@ -419,10 +420,28 @@ for shops.
 ### Repo mode: scan the source code
 
 ```bash
-vulngo repo ./my-app                         # code only
+vulngo repo ./my-app                         # code in a folder on this computer
+vulngo repo https://github.com/acme/shop     # code straight from a Git link
+vulngo repo https://github.com/acme/shop/tree/develop/backend   # one branch and folder
 vulngo https://staging.example.com --repo .  # site and code in one report and one score
 vulngo repo . --offline                      # don't query OSV / deps.dev
 ```
+
+A site scan only sees what the server shows the public; the code shows how
+passwords are stored, how queries are built, which routes are protected,
+which keys were ever committed and which package versions ship. Scanning both
+gives the full picture.
+
+- **Folder or link**: give a folder (`.` inside the project, or a path such as
+  `C:\Users\you\projects\shop`), or paste the repository's address from the
+  browser: GitHub, GitLab, Bitbucket and Codeberg links, including links to a
+  branch, tag, commit or folder (`.../tree/<branch>/<folder>`), `git@` links
+  and any other `https://` Git URL. vulngo downloads the repository with its
+  full history to a temporary folder, scans it and deletes it. Private
+  repositories work when git on the machine is signed in to them (Git
+  Credential Manager, `gh auth login`, an SSH key); vulngo never asks for a
+  password or token. The download fetches no submodules and no LFS files and
+  runs nothing from the repository.
 
 - **What is read**: in a git repository, the files git tracks plus new files
   it doesn't ignore (so a properly ignored `.env` stays private); otherwise
@@ -550,7 +569,7 @@ README or status page. In CI, commit it or upload it with your other reports.
 | `--browser` | `auto` | Headless Chrome/Edge/Chromium rendering: `auto` (when installed), `on` (required) or `off` |
 | `--browser-path` | | Browser executable (default: find Chrome, Edge or Chromium; or set `VULNGO_BROWSER`) |
 | `--browser-pages` | `0` | Crawled pages rendered in the browser (`0` = every crawled page, up to 500) |
-| `--repo` | | Repo mode: the project's source directory; adds the code checks. Without a URL only the code is scanned (same as `vulngo repo <dir>`) |
+| `--repo` | | Repo mode: the project's code, a folder or a Git link (GitHub, GitLab, Bitbucket, also `.../tree/<branch>/<folder>`); adds the code checks. Without a URL only the code is scanned (same as `vulngo repo <dir or link>`) |
 | `--offline` | `false` | Repo mode: don't query OSV and deps.dev (package names never leave the machine) |
 | `--old-urls` | | Site migration: file with the old site's URLs (one per line, or a sitemap) or the URL of its sitemap; reports old URLs that fail or redirect badly on the new site |
 | `--consent-test` | `false` | Browser mode: click the cookie banner's Reject button and report trackers that still load (an interaction, so opt-in) |
@@ -570,7 +589,7 @@ README or status page. In CI, commit it or upload it with your other reports.
 | `--list-checks` | | List checks and rules |
 | `-v`, `--version` | | Print the version |
 
-Subcommands: `vulngo repo [dir]` (scan code), `vulngo diff a.json b.json`
+Subcommands: `vulngo repo [dir or link]` (scan code), `vulngo diff a.json b.json`
 (compare two reports), `vulngo install-browser` (download a browser for the
 browser checks).
 
@@ -585,9 +604,9 @@ browser checks).
 
 ## Interactive mode
 
-Run `vulngo` with no arguments in a terminal. Enter a URL, a code folder, or
-both (and optionally an auth header): a URL runs the site checks, a folder the
-code checks, both give one combined report. Watch each check finish live, then
+Run `vulngo` with no arguments in a terminal. Enter a URL, the code (a folder
+or a GitHub/GitLab link), or both (and optionally an auth header): a URL runs
+the site checks, the code the code checks, both give one combined report. Watch each check finish live, then
 press `h`, `j` or `s` to save an HTML, JSON or SARIF report, or Enter to scan
 again. Ctrl+C during a scan stops it gracefully and keeps the partial results.
 

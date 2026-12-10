@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/Errtu0/vulngo/internal/checks"
+	"github.com/Errtu0/vulngo/internal/codebase"
 	"github.com/Errtu0/vulngo/internal/reporter"
 	"github.com/Errtu0/vulngo/internal/scanner"
 	"github.com/Errtu0/vulngo/internal/theme"
@@ -28,8 +29,22 @@ func RunInteractive(ctx context.Context) error {
 			return nil
 		}
 
+		cleanup := func() {}
+		if codebase.IsRemote(form.Repo) {
+			dir, done, err := codebase.Fetch(ctx, form.Repo, os.Stdout)
+			if err != nil {
+				fmt.Println(st.Error.Render("✗ " + err.Error()))
+				if !waitForReturn(nil, nil) {
+					return nil
+				}
+				continue
+			}
+			cleanup = done
+			form.RepoLabel, form.Repo = form.Repo, dir
+		}
 		t, err := targetFor(form)
 		if err != nil {
+			cleanup()
 			fmt.Println(st.Error.Render("✗ " + err.Error()))
 			if !waitForReturn(nil, nil) {
 				return nil
@@ -42,6 +57,7 @@ func RunInteractive(ctx context.Context) error {
 			fmt.Println(st.Muted.Render("Reading " + t.Label() + " …"))
 		}
 		if err := scanner.Preflight(ctx, t); err != nil {
+			cleanup()
 			fmt.Println(st.Error.Render("✗ " + err.Error()))
 			if !waitForReturn(nil, nil) {
 				return nil
@@ -50,6 +66,7 @@ func RunInteractive(ctx context.Context) error {
 		}
 
 		rep := RunScan(ctx, t, checksFor(form))
+		cleanup() // the downloaded copy is no longer needed
 		gate := scanner.EvaluateGate(rep, false, scanner.SeverityHigh)
 		reporter.RenderTerminal(os.Stdout, st, rep, gate, reporter.TerminalOptions{Width: reporter.TerminalWidth(os.Stdout)})
 
@@ -64,7 +81,7 @@ func RunInteractive(ctx context.Context) error {
 
 // targetFor builds the scan target: a site, a repository, or both.
 func targetFor(form FormResult) (*scanner.Target, error) {
-	opts := scanner.Options{Timeout: form.Timeout, Headers: form.Headers, Insecure: form.Insecure, Browser: "auto", Repo: form.Repo}
+	opts := scanner.Options{Timeout: form.Timeout, Headers: form.Headers, Insecure: form.Insecure, Browser: "auto", Repo: form.Repo, RepoLabel: form.RepoLabel}
 	if form.URL == "" {
 		return scanner.NewCodeTarget(opts)
 	}

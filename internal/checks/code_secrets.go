@@ -509,7 +509,7 @@ func (historyCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Findi
 			}
 		}
 		return true
-	}, "log", "--all", "-p", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "-U0",
+	}, "log", "--all", "-p", "--relative", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "-U0",
 		"--max-count="+strconv.Itoa(maxHistoryCommits), "--format=%x01%h %as")
 	if err != nil {
 		return nil, err

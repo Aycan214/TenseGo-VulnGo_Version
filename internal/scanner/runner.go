@@ -128,7 +128,7 @@ func Run(ctx context.Context, t *Target, checks []Check, opts RunOptions) *Repor
 	}
 	wg.Wait()
 	if cb := t.loadedCodebase(); cb != nil {
-		rep.Repo, rep.Files = cb.Root, len(cb.Files)
+		rep.Repo, rep.Files = t.RepoName(), len(cb.Files)
 	}
 	rep.Pages = t.Pages()
 	rep.Screenshots = t.Screenshots()

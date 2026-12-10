@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/Errtu0/vulngo/internal/codebase"
 	"github.com/Errtu0/vulngo/internal/reporter"
 	"github.com/Errtu0/vulngo/internal/scanner"
 	"github.com/Errtu0/vulngo/internal/theme"
@@ -17,11 +18,13 @@ import (
 
 // FormResult is what the user entered in the interactive form.
 type FormResult struct {
-	URL      string // "" scans only the code
-	Repo     string // "" scans only the site
-	Headers  map[string]string
-	Timeout  time.Duration
-	Insecure bool
+	URL  string // "" scans only the code
+	Repo string // "" scans only the site; a folder or a Git link
+	// RepoLabel is the link a downloaded repository came from.
+	RepoLabel string
+	Headers   map[string]string
+	Timeout   time.Duration
+	Insecure  bool
 }
 
 // Form field order.
@@ -60,7 +63,7 @@ func newFormModel() formModel {
 	}
 	inputs := []textinput.Model{
 		mk("Target URL   : ", "https://staging.example.com", "", 512),
-		mk("Code folder  : ", "./my-app (optional: scan the source code too)", "", 1024),
+		mk("Code         : ", "folder or GitHub link (optional: scan the source code too)", "", 1024),
 		mk("Extra header : ", "Authorization: Bearer … or Cookie: session=… (optional)", "", 2048),
 		mk("Timeout      : ", "10s", "10s", 16),
 	}
@@ -138,9 +141,15 @@ func (m formModel) build() (FormResult, error) {
 		}
 		res.URL = u.String()
 	}
-	if res.Repo != "" {
+	switch {
+	case res.Repo == "":
+	case codebase.IsRemote(res.Repo):
+		if _, err := codebase.ParseRemote(res.Repo); err != nil {
+			return FormResult{}, err
+		}
+	default:
 		if st, err := os.Stat(res.Repo); err != nil || !st.IsDir() {
-			return FormResult{}, fmt.Errorf("code folder %q is not a folder on this computer", res.Repo)
+			return FormResult{}, fmt.Errorf("%q is not a folder on this computer (give a folder or a GitHub/GitLab link)", res.Repo)
 		}
 	}
 	headers := map[string]string{}

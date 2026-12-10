@@ -54,6 +54,9 @@ type Options struct {
 	// Repo is the path of the project's source repository for the code
 	// checks (repo mode).
 	Repo string
+	// RepoLabel names the repository in reports when Repo is a temporary
+	// download (the link the user gave).
+	RepoLabel string
 	// Offline keeps the code checks from querying vulnerability and license
 	// databases (OSV, deps.dev).
 	Offline bool
@@ -187,12 +190,21 @@ func NewCodeTarget(opts Options) (*Target, error) {
 // CodeOnly reports whether the target is a repository without a site.
 func (t *Target) CodeOnly() bool { return t.codeOnly }
 
-// Label names the target in reports: the URL, or the repository path.
+// Label names the target in reports: the URL, or the repository.
 func (t *Target) Label() string {
 	if t.codeOnly {
-		return t.opts.Repo
+		return t.RepoName()
 	}
 	return t.URL.String()
+}
+
+// RepoName names the scanned repository: the link it was downloaded from,
+// or its folder.
+func (t *Target) RepoName() string {
+	if t.opts.RepoLabel != "" {
+		return t.opts.RepoLabel
+	}
+	return t.opts.Repo
 }
 
 // Codebase returns the indexed repository, or nil without --repo. The index

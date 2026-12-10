@@ -23,6 +23,7 @@ import (
 
 	"github.com/Errtu0/vulngo/internal/browser"
 	"github.com/Errtu0/vulngo/internal/checks"
+	"github.com/Errtu0/vulngo/internal/codebase"
 	"github.com/Errtu0/vulngo/internal/reporter"
 	"github.com/Errtu0/vulngo/internal/scanner"
 	"github.com/Errtu0/vulngo/internal/theme"
@@ -155,7 +156,7 @@ func run(args []string) int {
 	browserPath := fs.String("browser-path", "", "Browser executable for --browser (default: find Chrome, Edge or Chromium)")
 	browserPages := fs.Int("browser-pages", 0, "Crawled pages to render in the browser (0 = every crawled page; lower it for faster scans)")
 	consentTest := fs.Bool("consent-test", false, "Browser mode: click the cookie banner's Reject button and check that tracking stops (an interaction, so off by default)")
-	repoDir := fs.String("repo", "", "Repo mode: path of the project's source code; adds the code checks (secrets, git history, vulnerable dependencies, password hashing, SQL, routes, Docker, ...). Without a URL only the code is scanned")
+	repoDir := fs.String("repo", "", "Repo mode: the project's source code, a folder or a Git link (https://github.com/owner/repo, also .../tree/branch/folder); adds the code checks (secrets, git history, vulnerable dependencies, password hashing, SQL, routes, Docker, ...). Without a URL only the code is scanned")
 	offline := fs.Bool("offline", false, "Repo mode: don't query OSV and deps.dev for known vulnerabilities and licenses (package names never leave the machine)")
 	oldURLs := fs.String("old-urls", "", "Site migration: file with the old site's URLs (one per line, or a sitemap.xml) or the URL of its sitemap; every old path must still work on the new site")
 	only := fs.String("only", "", "Comma-separated check IDs to run (see --list-checks)")
@@ -287,6 +288,21 @@ func run(args []string) int {
 		}
 	}
 
+	// A repository link is downloaded to a temporary folder first.
+	repoPath, repoLabel := strings.TrimSpace(*repoDir), ""
+	if hasRepo && codebase.IsRemote(repoPath) {
+		progress := io.Writer(os.Stdout)
+		if strings.TrimSpace(*outputFile) == "-" {
+			progress = os.Stderr
+		}
+		dir, cleanup, err := codebase.Fetch(ctx, repoPath, progress)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			return exitError
+		}
+		defer cleanup()
+		repoPath, repoLabel = dir, strings.TrimSpace(*repoDir)
+	}
 	opts := scanner.Options{
 		Timeout:      *timeout,
 		Headers:      headers,
@@ -299,7 +315,8 @@ func run(args []string) int {
 		BrowserPages: *browserPages,
 		ConsentTest:  *consentTest,
 		OldURLs:      *oldURLs,
-		Repo:         strings.TrimSpace(*repoDir),
+		Repo:         repoPath,
+		RepoLabel:    repoLabel,
 		Offline:      *offline,
 	}
 	var t *scanner.Target
@@ -442,6 +459,7 @@ Usage:
   vulngo <url> --output-format sarif,json  write reports to ./%s
   vulngo diff staging.json prod.json       compare two JSON reports (staging vs production)
   vulngo repo ./my-app --fail-on high      scan the source code (secrets, dependencies, ...)
+  vulngo repo https://github.com/o/r       download a repository and scan its code
   vulngo install-browser                   download a browser for the browser checks (if you have no Chrome/Edge)
   vulngo <url> --repo ./my-app             scan the site and its code in one report
 

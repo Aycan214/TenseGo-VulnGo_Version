@@ -39,6 +39,14 @@ func TestFormBuild(t *testing.T) {
 	if _, err := m.build(); err == nil {
 		t.Error("a missing folder must be rejected before the scan")
 	}
+	m.inputs[fieldRepo].SetValue("https://github.com/acme/shop/tree/main/backend")
+	if res, err := m.build(); err != nil || res.Repo == "" {
+		t.Errorf("a GitHub link is accepted as code: %+v %v", res, err)
+	}
+	m.inputs[fieldRepo].SetValue("http://github.com/acme/shop")
+	if _, err := m.build(); err == nil {
+		t.Error("an unencrypted http link must be rejected")
+	}
 	m.inputs[fieldRepo].SetValue("")
 	m.inputs[fieldURL].SetValue("example.com")
 	if res, err := m.build(); err != nil || res.URL != "https://example.com/" || res.Repo != "" {

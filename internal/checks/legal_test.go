@@ -68,7 +68,7 @@ func TestLegalTurkishShop(t *testing.T) {
 		}
 	}
 	notice := got["legal.notice-incomplete"].Evidence
-	if !strings.Contains(notice, "toplama yöntemi ve hukuki sebebi") || !strings.Contains(notice, "11. maddedeki haklar") || strings.Contains(notice, "veri sorumlusunun kimliği") {
+	if !strings.Contains(notice, "collection method and legal basis") || !strings.Contains(notice, "rights under article 11") || strings.Contains(notice, "identity of the data controller") {
 		t.Errorf("notice evidence must list exactly what is missing: %q", notice)
 	}
 	shop := got["legal.shop-info-missing"].Evidence

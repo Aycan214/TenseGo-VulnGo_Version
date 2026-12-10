@@ -101,11 +101,11 @@ var (
 
 	// KVKK article 10 and GDPR article 13 items, as text patterns.
 	kvkkItems = []struct{ name, pattern string }{
-		{"veri sorumlusunun kimliği", `veri sorumlusu`},
-		{"işleme amaçları", `ama[çc]`},
-		{"kimlere ve hangi amaçla aktarılacağı", `aktar`},
-		{"toplama yöntemi ve hukuki sebebi", `hukuki (?:sebep|neden|dayanak)`},
-		{"11. maddedeki haklar", `11\.?\s*madde|madde\s*11|11 inci madde|haklar`},
+		{"identity of the data controller (veri sorumlusu)", `veri sorumlusu`},
+		{"purposes of processing", `ama[çc]`},
+		{"recipients and why data is transferred to them", `aktar`},
+		{"collection method and legal basis (hukuki sebep)", `hukuki (?:sebep|neden|dayanak)`},
+		{"data subject rights under article 11", `11\.?\s*madde|madde\s*11|11 inci madde|haklar`},
 	}
 	gdprItems = []struct{ name, pattern string }{
 		{"identity of the controller", `controller|who we are|wer wir sind|verantwortlich|responsable`},

@@ -10,7 +10,6 @@ to fix it.
 
 **[Download and install](#download-and-install)** ·
 **[Your first scan](#your-first-scan)** ·
-**[Türkçe kurulum ve kullanım](#türkçe-kurulum-ve-kullanım)** ·
 **[What it checks](#what-it-checks)** ·
 **[Repo mode](#repo-mode-scan-the-source-code)** ·
 **[CI usage](#ci-usage)**
@@ -216,53 +215,6 @@ vulngo repo ./demo-repo
   install-browser`); `✗` failed.
 - **Exit codes**: 0 ok, 1 the `--fail-on` gate failed, 2 error, 130
   interrupted.
-
-## Türkçe: kurulum ve kullanım
-
-vulngo, bir siteyi (staging, yerel ya da canlı) ve isterseniz kaynak kodunu
-yayına almadan önce tarar; 0–100 arası bir hazırlık puanı, net bir karar
-(`READY`, `NEEDS WORK`, `NOT READY`) ve her sorunun neden önemli olduğunu ve
-nasıl düzeltileceğini verir.
-
-**Kurulum**
-
-1. [go.dev/dl](https://go.dev/dl/) adresinden **Go 1.26 veya üstünü** indirip
-   kurun. Yeni bir terminal açıp `go version` ile kontrol edin.
-2. vulngo'yu indirin:
-   `git clone https://github.com/Aycan214/TenseGo-VulnGo_Version.git` ve ardından
-   `cd TenseGo-VulnGo_Version`. Git yoksa [depo sayfasında](https://github.com/Aycan214/TenseGo-VulnGo_Version)
-   **Code → Download ZIP** ile indirip klasörü açın ve o klasörde bir terminal
-   açın.
-3. Derleyin: Windows'ta `go build -o vulngo.exe .`, macOS ve Linux'ta
-   `go build -o vulngo .`
-4. Deneyin: Windows'ta `.\vulngo.exe --version`, macOS ve Linux'ta
-   `./vulngo --version`
-5. Tarayıcı: Chrome, Edge, Chromium veya Brave yüklüyse vulngo kendisi bulur.
-   Hiçbiri yoksa bir kez `vulngo install-browser` çalıştırın; Google'ın resmi
-   Chrome for Testing sürümünü (yaklaşık 100 MB) indirir. Terminalde
-   çalıştırırken tarayıcı bulamazsa bunu zaten kendisi sorar.
-6. Kod taramasında git geçmişinin de taranması için
-   [git](https://git-scm.com/downloads) kurulu olmalı.
-
-**Kullanım**
-
-| Komut | Ne yapar |
-| --- | --- |
-| `vulngo` | Adım adım soran interaktif mod |
-| `vulngo https://siteniz.com` | Siteyi tarar |
-| `vulngo https://siteniz.com --html rapor.html` | Tarayıcıda açılıp paylaşılabilen HTML rapor da yazar |
-| `vulngo repo ./proje` | Kaynak kodu tarar: kodda veya git geçmişinde unutulmuş anahtarlar, açığı olan paketler, şifre saklama, SQL, korumasız admin sayfaları, Docker, ... |
-| `vulngo https://siteniz.com --repo ./proje` | Site ve kod tek raporda |
-| `vulngo diff staging.json canli.json` | Staging ile canlı arasındaki farklar |
-| `vulngo https://siteniz.com --fail-on high` | CI için: yüksek veya kritik bulgu varsa 1 ile çıkar |
-
-**Sonucu okumak:** `✓` kontrol çalıştı; `✓ (not applicable)` kontrol edildi
-ama bu siteye uygulanmıyor (örneğin WordPress olmayan bir sitede WordPress
-kontrolü); `– (could not run)` bu bilgisayarda eksik bir şey var, nedeni ve
-çözüm komutu hemen altında yazar; `✗` hata. Bulgular kritikten bilgiye doğru
-sıralanır; gizli anahtarların değerleri her zaman maskelenir.
-
-**Yalnızca sahibi olduğunuz veya test izni aldığınız sistemleri tarayın.**
 
 ## What it checks
 

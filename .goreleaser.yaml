@@ -51,18 +51,18 @@ homebrew_casks:
       - vulngo
     skip_upload: "{{ if not .Env.HOMEBREW_TAP_GITHUB_TOKEN }}true{{ end }}"
     repository:
-      owner: Errtu0
+      owner: Aycan214
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    homepage: https://github.com/Errtu0/vulngo
-    description: "Launch preflight: security, privacy/GDPR, SEO, accessibility, performance and email/domain checks across your whole site, with a readiness score before you go live"
+    homepage: https://github.com/Aycan214/TenseGo-VulnGo_Version
+    description: "Launch preflight for your site and its code: security, privacy/GDPR/KVKK, SEO, accessibility, performance and code checks with a readiness score before you go live"
 
 scoops:
   - name: vulngo
     skip_upload: "{{ if not .Env.HOMEBREW_TAP_GITHUB_TOKEN }}true{{ end }}"
     repository:
-      owner: Errtu0
+      owner: Aycan214
       name: scoop-bucket
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    homepage: https://github.com/Errtu0/vulngo
-    description: "Launch preflight: security, privacy/GDPR, SEO, accessibility, performance and email/domain checks across your whole site, with a readiness score before you go live"
+    homepage: https://github.com/Aycan214/TenseGo-VulnGo_Version
+    description: "Launch preflight for your site and its code: security, privacy/GDPR/KVKK, SEO, accessibility, performance and code checks with a readiness score before you go live"

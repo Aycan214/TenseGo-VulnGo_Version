@@ -1,18 +1,44 @@
-# vulngo
+# ⬡ vulngo
 
-**Is your site ready to go live? One command, one score, a fix for every issue.**
+**Launch Preflight for Your Site and Its Code** — *by Larch Studios*
 
-vulngo checks a website (staging, local or production, up to 20 pages by
-default) **and its source code** for the mistakes that most often ship by
-accident, and gives a **Launch Readiness Score (0–100)** with a clear verdict:
-`READY`, `NEEDS WORK` or `NOT READY`. Every finding says why it matters and how
-to fix it.
+[![Version](https://img.shields.io/badge/version-v0.1.0-DE8B4B?style=flat-square)](https://github.com/Aycan214/TenseGo-VulnGo_Version/releases)
+[![Go](https://img.shields.io/badge/go-1.26+-6B8E7A?style=flat-square)](https://go.dev/)
+[![CI](https://github.com/Aycan214/TenseGo-VulnGo_Version/actions/workflows/ci.yml/badge.svg)](https://github.com/Aycan214/TenseGo-VulnGo_Version/actions/workflows/ci.yml)
+[![Checks](https://img.shields.io/badge/checks-50-ECEAE6?style=flat-square)](#what-it-checks)
 
-**[Download and install](#download-and-install)** ·
+**vulngo** is a fast, single-binary launch preflight scanner written in Go.
+Point it at a staging or production URL, at your source code (a folder or a
+GitHub link), or both: it checks security, privacy and KVKK/GDPR, SEO,
+accessibility, performance, email/domain and the code itself, then gives a
+**Launch Readiness Score (0–100)** with a clear verdict (`READY`,
+`NEEDS WORK` or `NOT READY`) and a fix for every finding.
+
+<p align="center">
+  <img src="./docs/assets/demo.gif" alt="vulngo scanning a site and its code" width="880" />
+</p>
+
+**[Quick start](#quick-start-60-seconds)** ·
 **[Your first scan](#your-first-scan)** ·
 **[What it checks](#what-it-checks)** ·
 **[Repo mode](#repo-mode-scan-the-source-code)** ·
-**[CI usage](#ci-usage)**
+**[CI usage](#ci-usage)** ·
+**[Changelog](./CHANGELOG.md)**
+
+---
+
+## What's in `v0.1.0` — First Public Release
+
+- **Site and code in one report:** `vulngo https://staging.example.com --repo ./my-app` scans the live site and its source together, with one Launch Readiness Score and cross-checks between them.
+- **A real browser, automatically:** Core Web Vitals on phone and desktop, contrast, the axe-core WCAG audit, keyboard access, JavaScript errors, mobile layout and screenshots, using Chrome, Edge or Brave, or `vulngo install-browser`.
+- **Repo mode from a folder or a GitHub link:** keys in the code and the git history, vulnerable and malicious dependencies (OSV), SQL/command injection, XSS, SSRF and more with flow analysis, Firebase/Supabase rules, Docker, GitHub Actions, Kubernetes and Terraform.
+- **Launch-day failures:** payments still in test mode, development builds, forms without spam protection, incomplete certificate chains, the staging `noindex`, old URLs without redirects.
+- **Privacy and law:** consent and the Reject button, KVKK/GDPR notices, Turkish e-commerce duties, Impressum.
+- **CI-ready:** SARIF with line annotations, JUnit, Markdown, quality gate, baselines, pull request mode (`--diff-base`), SBOM (`--sbom`).
+
+---
+
+## Core Capabilities
 
 - **Security**: exposed `.env` / `.git` / logs / database admin panels, secrets in
   frontend JavaScript (Supabase service keys, database URLs, payment and AI
@@ -107,58 +133,47 @@ Part of the Larch Studios preflight toolkit, alongside tensgo for load testing.
 
 ---
 
-## Download and install
+## Quick Start (60 Seconds)
 
-vulngo is a single program that runs on Windows, macOS and Linux. You build it
-once from this repository (it takes a minute).
+### Download a pre-built binary
 
-### 1. Install Go (once)
+No Go toolchain required: download the archive for **Windows**, **macOS** or
+**Linux** (amd64 and arm64) from [GitHub Releases](https://github.com/Aycan214/TenseGo-VulnGo_Version/releases),
+unzip it and run `vulngo` (`vulngo.exe` on Windows). Check the download
+against `checksums.txt` on the same page.
 
-Download Go **1.26 or newer** from <https://go.dev/dl/> and run the installer.
-Open a new terminal and check:
-
-```bash
-go version
+```powershell
+.\vulngo.exe --version          # Windows
 ```
 
-### 2. Download vulngo
+```bash
+./vulngo --version               # macOS / Linux
+```
 
-With git:
+To run `vulngo` from any folder, put it on your `PATH`: on macOS and Linux
+`sudo mv vulngo /usr/local/bin/`; on Windows copy `vulngo.exe` to a folder such
+as `C:\Users\<you>\bin` and add that folder to the user `Path` (Settings →
+System → About → Advanced system settings → Environment Variables).
+
+### Or build from source
+
+With [Go 1.26 or newer](https://go.dev/dl/):
 
 ```bash
 git clone https://github.com/Aycan214/TenseGo-VulnGo_Version.git
 cd TenseGo-VulnGo_Version
+go build -o vulngo .            # Windows: go build -o vulngo.exe .  (or .\build.ps1 v0.1.0)
 ```
 
-Without git: on the [repository page](https://github.com/Aycan214/TenseGo-VulnGo_Version) click **Code → Download
-ZIP**, unzip it and open a terminal in the unzipped folder.
+Without git, use **Code → Download ZIP** on the [repository page](https://github.com/Aycan214/TenseGo-VulnGo_Version).
+To update a source build later: `git pull`, then build again.
 
-### 3. Build it
+### A browser for the browser checks (usually already there)
 
-```powershell
-# Windows (PowerShell)
-go build -o vulngo.exe .
-.\vulngo.exe --version
-```
-
-```bash
-# macOS / Linux
-go build -o vulngo .
-./vulngo --version
-```
-
-To run `vulngo` from any folder, put the program on your `PATH`: on macOS and
-Linux `sudo mv vulngo /usr/local/bin/`; on Windows copy `vulngo.exe` to a
-folder such as `C:\Users\<you>\bin` and add that folder to the user `Path`
-(Settings → System → About → Advanced system settings → Environment
-Variables).
-
-### 4. A browser for the browser checks (usually already there)
-
-Six checks (mobile layout, contrast, WCAG audit, Core Web Vitals, images &
-fonts, JavaScript errors) open your pages in a real browser. vulngo finds
-Chrome, Edge, Chromium or Brave by itself. If the machine has none (common on
-servers), run once:
+The browser checks (Core Web Vitals, contrast, WCAG audit, keyboard access,
+mobile layout, JavaScript errors, images and fonts) open your pages in a real
+browser. vulngo finds Chrome, Edge, Chromium or Brave by itself. If the
+machine has none (common on servers), run once:
 
 ```bash
 vulngo install-browser
@@ -168,19 +183,11 @@ It downloads Google's official Chrome for Testing (headless shell, about
 100 MB) into vulngo's own cache folder. In an interactive terminal vulngo
 offers this by itself when it finds no browser.
 
-### 5. git, for repo mode (optional)
+### git, for repo mode (optional)
 
-Repo mode searches the git history for leaked keys, which needs
-[git](https://git-scm.com/downloads). Without git, every other code check still
-runs.
-
-### Updating
-
-```bash
-cd TenseGo-VulnGo_Version
-git pull
-go build -o vulngo .        # Windows: go build -o vulngo.exe .
-```
+Repo mode searches the git history for leaked keys and downloads GitHub links,
+which needs [git](https://git-scm.com/downloads). Without git, every other code
+check still runs on a local folder.
 
 ## Your first scan
 
@@ -698,6 +705,21 @@ misconfigurations it checks for were not found, nothing more.
 - Active rate-limit and JWT checks against the live site (weak HMAC secrets)
 - Prebuilt downloads for Windows, macOS and Linux
 - GitHub Action wrapper
+
+## Legal Disclaimer
+
+vulngo is intended for checking systems you own or are explicitly authorized
+to test. It only sends ordinary requests and never attacks, but you are solely
+responsible for complying with applicable laws and terms of service. The
+privacy and legal checks are hints for a review with your lawyer, not legal
+advice. The authors and Larch Studios assume no liability for misuse.
+
+## Contributing
+
+Issues and pull requests are welcome. Run `go test ./...` before sending a
+change; the terminal demo above is recorded with
+[VHS](https://github.com/charmbracelet/vhs) and can be regenerated with
+`vhs docs/tapes/demo.tape`.
 
 ## Third-party software
 

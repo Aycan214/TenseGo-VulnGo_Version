@@ -13,7 +13,7 @@ import (
 )
 
 // SchemaVersion versions the JSON report format.
-const SchemaVersion = "1.2.0"
+const SchemaVersion = "1.0.0"
 
 type jsonTool struct {
 	Name    string `json:"name"`

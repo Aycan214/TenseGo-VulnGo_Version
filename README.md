@@ -183,7 +183,7 @@ go build -o vulngo .        # Windows: go build -o vulngo.exe .
 ## Your first scan
 
 ```bash
-vulngo                                              # interactive: asks for the URL and options
+vulngo                                              # interactive: asks for a URL and/or a code folder
 vulngo https://staging.example.com                  # scan a site
 vulngo https://staging.example.com --html report.html   # plus a report to open in the browser or share
 vulngo repo ./my-app                                # scan the source code
@@ -585,10 +585,11 @@ browser checks).
 
 ## Interactive mode
 
-Run `vulngo` with no arguments in a terminal. Enter a URL (and optionally an
-auth header), watch each check finish live, then press `h`, `j` or `s` to save
-an HTML, JSON or SARIF report, or Enter to scan again. Ctrl+C during a scan
-stops it gracefully and keeps the partial results.
+Run `vulngo` with no arguments in a terminal. Enter a URL, a code folder, or
+both (and optionally an auth header): a URL runs the site checks, a folder the
+code checks, both give one combined report. Watch each check finish live, then
+press `h`, `j` or `s` to save an HTML, JSON or SARIF report, or Enter to scan
+again. Ctrl+C during a scan stops it gracefully and keeps the partial results.
 
 ## Limitations
 

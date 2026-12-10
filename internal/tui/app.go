@@ -28,11 +28,19 @@ func RunInteractive(ctx context.Context) error {
 			return nil
 		}
 
-		t, err := scanner.NewTarget(form.URL, scanner.Options{Timeout: form.Timeout, Headers: form.Headers, Insecure: form.Insecure, Browser: "auto"})
+		t, err := targetFor(form)
 		if err != nil {
-			return err
+			fmt.Println(st.Error.Render("✗ " + err.Error()))
+			if !waitForReturn(nil, nil) {
+				return nil
+			}
+			continue
 		}
-		fmt.Println(st.Muted.Render("Connecting to " + t.URL.String() + " …"))
+		if form.URL != "" {
+			fmt.Println(st.Muted.Render("Connecting to " + t.URL.String() + " …"))
+		} else {
+			fmt.Println(st.Muted.Render("Reading " + t.Label() + " …"))
+		}
 		if err := scanner.Preflight(ctx, t); err != nil {
 			fmt.Println(st.Error.Render("✗ " + err.Error()))
 			if !waitForReturn(nil, nil) {
@@ -41,7 +49,7 @@ func RunInteractive(ctx context.Context) error {
 			continue
 		}
 
-		rep := RunScan(ctx, t, checks.All())
+		rep := RunScan(ctx, t, checksFor(form))
 		gate := scanner.EvaluateGate(rep, false, scanner.SeverityHigh)
 		reporter.RenderTerminal(os.Stdout, st, rep, gate, reporter.TerminalOptions{Width: reporter.TerminalWidth(os.Stdout)})
 
@@ -52,6 +60,21 @@ func RunInteractive(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// targetFor builds the scan target: a site, a repository, or both.
+func targetFor(form FormResult) (*scanner.Target, error) {
+	opts := scanner.Options{Timeout: form.Timeout, Headers: form.Headers, Insecure: form.Insecure, Browser: "auto", Repo: form.Repo}
+	if form.URL == "" {
+		return scanner.NewCodeTarget(opts)
+	}
+	return scanner.NewTarget(form.URL, opts)
+}
+
+// checksFor picks the checks that apply, exactly like the command line: site
+// checks need a URL, code checks a folder.
+func checksFor(form FormResult) []scanner.Check {
+	return checks.ForMode(checks.All(), form.URL != "", form.Repo != "")
 }
 
 type returnModel struct {

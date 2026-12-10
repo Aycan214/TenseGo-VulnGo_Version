@@ -17,11 +17,20 @@ import (
 
 // FormResult is what the user entered in the interactive form.
 type FormResult struct {
-	URL      string
+	URL      string // "" scans only the code
+	Repo     string // "" scans only the site
 	Headers  map[string]string
 	Timeout  time.Duration
 	Insecure bool
 }
+
+// Form field order.
+const (
+	fieldURL = iota
+	fieldRepo
+	fieldHeader
+	fieldTimeout
+)
 
 type formModel struct {
 	st        theme.Styles
@@ -51,6 +60,7 @@ func newFormModel() formModel {
 	}
 	inputs := []textinput.Model{
 		mk("Target URL   : ", "https://staging.example.com", "", 512),
+		mk("Code folder  : ", "./my-app (optional: scan the source code too)", "", 1024),
 		mk("Extra header : ", "Authorization: Bearer … or Cookie: session=… (optional)", "", 2048),
 		mk("Timeout      : ", "10s", "10s", 16),
 	}
@@ -67,7 +77,9 @@ func (m formModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Width > 0 {
 			m.width = msg.Width
 			inW := max(16, reporter.ClampWidth(m.width, 84, 44)-24)
-			m.inputs[0].Width, m.inputs[1].Width = inW, inW
+			for i := range m.inputs[:fieldTimeout] {
+				m.inputs[i].Width = inW
+			}
 		}
 		return m, nil
 	case tea.KeyMsg:
@@ -113,29 +125,44 @@ func (m *formModel) setFocus(i int) tea.Cmd {
 }
 
 func (m formModel) build() (FormResult, error) {
-	u, err := scanner.ParseTargetURL(m.inputs[0].Value())
-	if err != nil {
-		return FormResult{}, err
+	var res FormResult
+	rawURL := strings.TrimSpace(m.inputs[fieldURL].Value())
+	res.Repo = strings.Trim(strings.TrimSpace(m.inputs[fieldRepo].Value()), `"'`)
+	if rawURL == "" && res.Repo == "" {
+		return FormResult{}, fmt.Errorf("enter a target URL, a code folder, or both")
+	}
+	if rawURL != "" {
+		u, err := scanner.ParseTargetURL(rawURL)
+		if err != nil {
+			return FormResult{}, err
+		}
+		res.URL = u.String()
+	}
+	if res.Repo != "" {
+		if st, err := os.Stat(res.Repo); err != nil || !st.IsDir() {
+			return FormResult{}, fmt.Errorf("code folder %q is not a folder on this computer", res.Repo)
+		}
 	}
 	headers := map[string]string{}
-	if raw := strings.TrimSpace(m.inputs[1].Value()); raw != "" {
+	if raw := strings.TrimSpace(m.inputs[fieldHeader].Value()); raw != "" {
 		k, v, ok := strings.Cut(raw, ":")
 		if !ok || strings.TrimSpace(k) == "" {
 			return FormResult{}, fmt.Errorf("extra header must look like 'Name: value'")
 		}
 		headers[strings.TrimSpace(k)] = strings.TrimSpace(v)
 	}
-	timeout, err := time.ParseDuration(strings.TrimSpace(m.inputs[2].Value()))
+	timeout, err := time.ParseDuration(strings.TrimSpace(m.inputs[fieldTimeout].Value()))
 	if err != nil || timeout <= 0 {
 		return FormResult{}, fmt.Errorf("timeout must be a positive duration such as 10s")
 	}
-	return FormResult{URL: u.String(), Headers: headers, Timeout: timeout, Insecure: m.insecure}, nil
+	res.Headers, res.Timeout, res.Insecure = headers, timeout, m.insecure
+	return res, nil
 }
 
 func (m formModel) View() string {
 	st := m.st
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s  %s\n\n", st.Brand.Render("⬡ VULNGO "+version.String()), st.Muted.Render("Security preflight scanner • by Larch Studios"))
+	fmt.Fprintf(&b, "%s  %s\n\n", st.Brand.Render("⬡ VULNGO "+version.String()), st.Muted.Render("Launch preflight for your site and code • by Larch Studios"))
 	for _, in := range m.inputs {
 		b.WriteString(in.View() + "\n")
 	}

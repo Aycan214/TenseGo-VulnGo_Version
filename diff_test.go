@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -91,5 +92,57 @@ func TestDiff(t *testing.T) {
 	}
 	if code := runDiff([]string{staging}); code != exitError {
 		t.Errorf("one report is a usage error, got %d", code)
+	}
+}
+
+func TestDiffBaseAndImport(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	write := func(p, body string) {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write("old.py", "import hashlib\nh = hashlib.md5(password.encode())\n")
+	git("init", "-q", "-b", "main")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	write("new.py", "import hashlib\nh2 = hashlib.sha1(pwd.encode())\n")
+	sarif := filepath.Join(t.TempDir(), "semgrep.sarif")
+	if err := os.WriteFile(sarif, []byte(`{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Semgrep","rules":[{"id":"python.flask.debug","shortDescription":{"text":"Flask debug"}}]}},"results":[{"ruleId":"python.flask.debug","level":"error","message":{"text":"debug on"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"new.py"},"region":{"startLine":2}}}]}]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "r.json")
+	devnull, _ := os.Open(os.DevNull)
+	stdout := os.Stdout
+	os.Stdout = devnull
+	code := run([]string{"repo", dir, "--only", "passwords", "--offline", "--no-tui", "--diff-base", "main", "--import-sarif", sarif, "--output-format", "json", "--output-file", out})
+	os.Stdout = stdout
+	devnull.Close()
+	if code != exitOK {
+		t.Fatalf("exit %d", code)
+	}
+	r, err := loadDiffReport(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var locs []string
+	for _, f := range r.Findings {
+		locs = append(locs, f.RuleID+"@"+f.URL)
+	}
+	got := strings.Join(locs, " ")
+	if !strings.Contains(got, "passwords.weak-hash@new.py") || strings.Contains(got, "@old.py") || !strings.Contains(got, "import.semgrep.python-flask-debug@new.py") {
+		t.Errorf("only the new file's findings and the imported one: %s", got)
 	}
 }

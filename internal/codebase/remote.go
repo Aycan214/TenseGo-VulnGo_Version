@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -245,4 +246,65 @@ func removeTree(dir string) {
 		return nil
 	})
 	_ = os.RemoveAll(dir)
+}
+
+// ChangedLines returns, per file (slash path relative to the root), the line
+// ranges added or changed since base (a branch, tag or commit), including
+// uncommitted changes; new untracked files count as entirely changed.
+func (r *Repo) ChangedLines(ctx context.Context, base string) (map[string][][2]int, error) {
+	if !r.UsesGit {
+		return nil, fmt.Errorf("--diff-base needs a git repository (%s)", r.GitNote)
+	}
+	if strings.HasPrefix(base, "-") || !safeRef.MatchString(base) {
+		return nil, fmt.Errorf("--diff-base: %q is not a branch, tag or commit", base)
+	}
+	args := []string{"diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", "--merge-base", base}
+	out, err := r.Git(ctx, args...)
+	if err != nil {
+		// git older than 2.30 has no --merge-base: diff against base itself
+		out, err = r.Git(ctx, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", base)
+		if err != nil {
+			return nil, fmt.Errorf("--diff-base %s: %v", base, err)
+		}
+	}
+	changed := map[string][][2]int{}
+	file := ""
+	for _, line := range strings.Split(string(out), "\n") {
+		switch {
+		case strings.HasPrefix(line, "+++ "):
+			file = strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/")
+			if file == "/dev/null" {
+				file = ""
+			}
+		case strings.HasPrefix(line, "@@ ") && file != "":
+			if m := hunkHeader.FindStringSubmatch(line); m != nil {
+				start, _ := strconv.Atoi(m[1])
+				count := 1
+				if m[2] != "" {
+					count, _ = strconv.Atoi(m[2])
+				}
+				if count > 0 {
+					changed[file] = append(changed[file], [2]int{start, start + count - 1})
+				}
+			}
+		}
+	}
+	for _, f := range r.Files {
+		if !f.Tracked {
+			changed[f.Path] = [][2]int{{0, 1 << 30}}
+		}
+	}
+	return changed, nil
+}
+
+var hunkHeader = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
+
+// InRanges reports whether line (0 = the whole file) is in one of ranges.
+func InRanges(ranges [][2]int, line int) bool {
+	for _, r := range ranges {
+		if line == 0 || (line >= r[0] && line <= r[1]) {
+			return true
+		}
+	}
+	return false
 }

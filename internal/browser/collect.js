@@ -187,6 +187,22 @@
     }
   }
 
+  // Web storage: key names only, and whether a value has a token's shape
+  // (a JWT, or a long random string under a token-like key). Values never
+  // leave the page.
+  const storage = [];
+  for (const [area, store] of [['localStorage', window.localStorage], ['sessionStorage', window.sessionStorage]]) {
+    try {
+      for (let i = 0; i < store.length && storage.length < 40; i++) {
+        const key = store.key(i);
+        const val = String(store.getItem(key) || '');
+        const jwt = /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/.test(val);
+        const tokenKey = /token|jwt|auth|session|access|refresh|bearer|credential|api[_-]?key|secret/i.test(key);
+        if (jwt || (tokenKey && val.length >= 16)) storage.push({area, key: key.slice(0, 80), jwt});
+      }
+    } catch (e) { /* storage blocked */ }
+  }
+
   const html = document.documentElement ? document.documentElement.outerHTML : '';
   return JSON.stringify({
     url: location.href,
@@ -195,7 +211,7 @@
     contrast: issues, checked, failing,
     viewport: vw, visualWidth: window.visualViewport ? window.visualViewport.width : vw, scrollWidth, wide: wide.map((w) => w.desc),
     targets: targets.length, smallTargets: smallTargets.slice(0, 25), smallTargetCount: smallTargets.length,
-    textChars, smallChars, interstitial, images, blockingFonts: blockingFonts.slice(0, 10), dpr: window.devicePixelRatio,
+    textChars, smallChars, interstitial, images, blockingFonts: blockingFonts.slice(0, 10), dpr: window.devicePixelRatio, storage,
     html: html.length > 3000000 ? html.slice(0, 3000000) : html,
   });
 })()

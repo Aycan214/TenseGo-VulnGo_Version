@@ -335,3 +335,18 @@ func TestUnusedCodeEvidence(t *testing.T) {
 		t.Errorf("evidence: %q", f.Evidence)
 	}
 }
+
+func TestThirdPartyCPU(t *testing.T) {
+	target, _ := scanner.NewTarget("https://www.shop-example.com/", scanner.Options{})
+	page := &browser.Page{ScriptCPU: map[string]float64{
+		"www.googletagmanager.com": 820, "connect.facebook.net": 410, "cdn.shop-example.com": 2000, "widget.tiny.com": 40,
+	}}
+	f, ok := thirdPartyCPU(target, "https://www.shop-example.com/", page)
+	if !ok || f.Severity != scanner.SeverityMedium || !strings.Contains(f.Evidence, "1270 ms") || !strings.Contains(f.Evidence, "www.googletagmanager.com 820 ms") ||
+		strings.Contains(f.Evidence, "shop-example.com 2000") || strings.Contains(f.Evidence, "widget.tiny.com") {
+		t.Errorf("third-party CPU: %v %s %q", ok, f.Severity, f.Evidence)
+	}
+	if _, ok := thirdPartyCPU(target, "x", &browser.Page{ScriptCPU: map[string]float64{"cdn.shop-example.com": 5000, "a.com": 100}}); ok {
+		t.Error("the site's own scripts and small third parties are not reported")
+	}
+}

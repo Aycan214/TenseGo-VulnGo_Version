@@ -26,7 +26,7 @@ type fileConfig struct {
 }
 
 var (
-	configScalars = map[string]bool{"fail-on": true, "min-severity": true, "max-pages": true, "timeout": true, "concurrency": true, "browser": true, "browser-path": true, "browser-pages": true, "consent-test": true, "old-urls": true, "repo": true, "offline": true}
+	configScalars = map[string]bool{"fail-on": true, "min-severity": true, "max-pages": true, "timeout": true, "concurrency": true, "browser": true, "browser-path": true, "browser-pages": true, "consent-test": true, "old-urls": true, "repo": true, "offline": true, "sbom": true, "diff-base": true, "import-sarif": true}
 	configLists   = map[string]bool{"only": true, "skip": true}
 	ignoreKeys    = map[string]bool{"rule": true, "url": true, "reason": true, "until": true}
 )
@@ -265,7 +265,7 @@ func inlineList(v string) ([]string, error) {
 var configFlags = map[string]string{
 	"fail-on": "fail-on", "min-severity": "min-severity", "max-pages": "max-pages",
 	"timeout": "t", "concurrency": "c", "only": "only", "skip": "skip",
-	"browser": "browser", "browser-path": "browser-path", "browser-pages": "browser-pages", "consent-test": "consent-test", "old-urls": "old-urls", "repo": "repo", "offline": "offline",
+	"browser": "browser", "browser-path": "browser-path", "browser-pages": "browser-pages", "consent-test": "consent-test", "old-urls": "old-urls", "repo": "repo", "offline": "offline", "sbom": "sbom", "diff-base": "diff-base", "import-sarif": "import-sarif",
 }
 
 // applyConfig copies config values into flags the user did not set.

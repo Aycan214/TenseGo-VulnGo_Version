@@ -98,3 +98,48 @@ func TestFetchLocalRepository(t *testing.T) {
 		t.Errorf("a missing branch must be reported: %v", err)
 	}
 }
+
+func TestChangedLines(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	root := writeTree(t, map[string]string{"a.js": "one\ntwo\nthree\nfour\n", "b.js": "keep\n"})
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	git("checkout", "-q", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(root, "a.js"), []byte("one\nTWO\nthree\nfour\nfive\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("commit", "-q", "-am", "change")
+	if err := os.WriteFile(filepath.Join(root, "new.js"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := r.ChangedLines(context.Background(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := changed["a.js"]
+	if !InRanges(a, 2) || !InRanges(a, 5) || InRanges(a, 1) || InRanges(a, 3) {
+		t.Errorf("a.js ranges: %v", a)
+	}
+	if _, ok := changed["b.js"]; ok {
+		t.Error("b.js did not change")
+	}
+	if !InRanges(changed["new.js"], 1) {
+		t.Errorf("an untracked new file counts as changed: %v", changed)
+	}
+	if _, err := r.ChangedLines(context.Background(), "--output=/tmp/x"); err == nil {
+		t.Error("an option-like base must be refused")
+	}
+}

@@ -336,6 +336,9 @@ func (endpointsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Fin
 	if len(soft) > 0 {
 		findings = append(findings, scanner.NewFinding(ruleAPISoft404, main.URL, joinLimited(soft, 3), ""))
 	}
+	if f, ok := netlifyForms(ctx, t, main); ok {
+		findings = append(findings, f)
+	}
 	if f, ok := formActions(ctx, t, es); ok {
 		findings = append(findings, f)
 	}
@@ -363,6 +366,30 @@ func (endpointsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Fin
 // formActions reports forms whose action is a missing script file or a host
 // that does not resolve. Routes without an extension are not judged: many
 // frameworks answer GET on a POST-only route with 404.
+var netlifyForm = regexp.MustCompile(`(?i)<form\b[^>]*\b(?:data-netlify\s*=\s*["']?true|netlify\b)`)
+
+// netlifyForms finds Netlify Forms markup on a site that Netlify doesn't
+// serve: those submissions go nowhere (a common leftover after moving hosts).
+func netlifyForms(ctx context.Context, t *scanner.Target, main *scanner.Response) (scanner.Finding, bool) {
+	if main.Header.Get("X-Nf-Request-Id") != "" || strings.Contains(strings.ToLower(main.Header.Get("Server")), "netlify") || strings.HasSuffix(t.URL.Hostname(), ".netlify.app") {
+		return scanner.Finding{}, false
+	}
+	s, err := siteCrawl(ctx, t)
+	if err != nil {
+		return scanner.Finding{}, false
+	}
+	var pages []string
+	for _, sp := range s.pages {
+		if netlifyForm.MatchString(sp.page.raw) {
+			pages = append(pages, sp.resp.URL)
+		}
+	}
+	if len(pages) == 0 {
+		return scanner.Finding{}, false
+	}
+	return siteFinding(ruleFormAction, t, pages, "Netlify Forms markup (data-netlify) on "+pageList(pages, len(s.pages))+", but the site is not served by Netlify, so submissions are not collected", "netlify"), true
+}
+
 func formActions(ctx context.Context, t *scanner.Target, es *endpointSet) (scanner.Finding, bool) {
 	var missing []string
 	n := 0

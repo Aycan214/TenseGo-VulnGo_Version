@@ -42,14 +42,18 @@ func Code() []scanner.Check {
 		Licenses(),
 		Passwords(),
 		SQL(),
+		Injection(),
+		XSS(),
 		Logging(),
 		PII(),
+		DBRules(),
 		Input(),
 		Errors(),
 		Routes(),
 		Sessions(),
 		Config(),
 		Docker(),
+		Infra(),
 		Project(),
 	}
 	for i, c := range list {

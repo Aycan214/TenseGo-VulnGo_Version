@@ -3,6 +3,7 @@ package checks
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/Errtu0/vulngo/internal/scanner"
@@ -40,7 +41,7 @@ func (cookiesCheck) Description() string {
 	return "Secure, HttpOnly and SameSite attributes on cookies"
 }
 func (cookiesCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleCookieSecure, ruleCookieHTTPOnly, ruleCookieSameSite, ruleCookieScriptSession}
+	return []scanner.Rule{ruleCookieSecure, ruleCookieHTTPOnly, ruleCookieSameSite, ruleCookieScriptSession, ruleTokenInStorage}
 }
 
 func (cookiesCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -79,7 +80,55 @@ func (cookiesCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Findi
 		}
 	}
 	findings = append(findings, scriptCookies(ctx, t, cookies)...)
+	if f, ok := tokensInStorage(ctx, t); ok {
+		findings = append(findings, f)
+	}
 	return findings, nil
+}
+
+var ruleTokenInStorage = scanner.Rule{
+	ID: "cookies.token-in-storage", Title: "Session token kept in localStorage", Severity: scanner.SeverityMedium, CWE: "CWE-922", OWASP: "A04:2021",
+	Description: "The page keeps a login or API token in localStorage or sessionStorage. Every script on the page can read it, so a single XSS bug or a compromised third-party script steals the session; unlike an HttpOnly cookie, it can't be protected from JavaScript.",
+	Remediation: "Keep session tokens in a Secure, HttpOnly, SameSite cookie set by the server; if a client SDK needs storage (Supabase, Firebase), keep a strict Content-Security-Policy and few third-party scripts, and use short-lived tokens.",
+}
+
+// sdkStorage recognises auth SDKs that store their session in web storage
+// by design.
+var sdkStorage = regexp.MustCompile(`(?i)^sb-.*-auth-token|^supabase\.auth|^firebase:authUser|^@@auth0spajs@@|^msal\.|^oidc\.|^CognitoIdentityServiceProvider\.`)
+
+// tokensInStorage reports web storage keys holding tokens on rendered pages.
+func tokensInStorage(ctx context.Context, t *scanner.Target) (scanner.Finding, bool) {
+	s, err := siteCrawl(ctx, t)
+	if err != nil {
+		return scanner.Finding{}, false
+	}
+	var keys, pages []string
+	allSDK := true
+	for _, sp := range s.pages {
+		if sp.rendered == nil {
+			continue
+		}
+		for _, it := range sp.rendered.Storage {
+			k := it.Area + "." + it.Key
+			if it.JWT {
+				k += " (JWT)"
+			}
+			if !strings.Contains(strings.Join(keys, "|"), k) {
+				keys = append(keys, k)
+			}
+			pages = appendOnce(pages, sp.resp.URL)
+			allSDK = allSDK && sdkStorage.MatchString(it.Key)
+		}
+	}
+	if len(keys) == 0 {
+		return scanner.Finding{}, false
+	}
+	f := siteFinding(ruleTokenInStorage, t, pages, joinLimited(keys, 4)+" on "+pageList(pages, len(s.pages)), "")
+	if allSDK {
+		f.Severity = scanner.SeverityLow
+		f.Evidence += " (the auth SDK's default storage: keep a strict CSP and few third-party scripts)"
+	}
+	return f, true
 }
 
 var ruleCookieScriptSession = scanner.Rule{

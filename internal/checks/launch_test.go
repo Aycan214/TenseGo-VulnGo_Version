@@ -460,7 +460,9 @@ func TestDomainChecks(t *testing.T) {
 		}
 		got := map[string]scanner.Severity{}
 		for _, f := range findings {
-			if f.RuleID != ruleDKIMMissing.ID { // covered by TestDNSHardening
+			switch f.RuleID {
+			case ruleDKIMMissing.ID, ruleMailTLS.ID, ruleBIMI.ID: // covered by TestDNSHardening and TestMailExtras
+			default:
 				got[f.RuleID] = f.Severity
 			}
 		}
@@ -595,5 +597,31 @@ func TestDNSHardening(t *testing.T) {
 	}
 	if got := ids(dnsHardening(context.Background(), "offline.com", false)); got != "" {
 		t.Errorf("failed lookups must stay silent, got %q", got)
+	}
+}
+
+func TestMailExtras(t *testing.T) {
+	old := resolver
+	defer func() { resolver = old }()
+	resolver = fakeResolver{txt: map[string][]string{
+		"_mta-sts.ready.com": {"v=STSv1; id=2026"}, "_smtp._tls.ready.com": {"v=TLSRPTv1; rua=mailto:tls@ready.com"},
+		"default._bimi.ready.com": {"v=BIMI1; l=https://ready.com/logo.svg"},
+	}}
+	ids := func(fs []scanner.Finding) string {
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.RuleID+": "+f.Evidence)
+		}
+		return strings.Join(out, " | ")
+	}
+	if got := mailExtras(t.Context(), "ready.com", "dns://ready.com/", true, "reject"); len(got) != 0 {
+		t.Errorf("all records present: %s", ids(got))
+	}
+	got := ids(mailExtras(t.Context(), "bare.com", "dns://bare.com/", true, "quarantine"))
+	if !strings.Contains(got, "domain.mail-tls: no MTA-STS") || !strings.Contains(got, "TLS-RPT") || !strings.Contains(got, "domain.bimi") {
+		t.Errorf("missing records: %s", got)
+	}
+	if got := mailExtras(t.Context(), "nomail.com", "dns://nomail.com/", false, "none"); len(got) != 0 {
+		t.Errorf("no MX and no DMARC enforcement: nothing to suggest: %s", ids(got))
 	}
 }

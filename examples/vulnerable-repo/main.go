@@ -71,6 +71,7 @@ const cors = require('cors')
 const crypto = require('crypto')
 const jwt = require('jsonwebtoken')
 const multer = require('multer')
+const { exec } = require('child_process')
 const db = require('./db')
 
 const app = express()
@@ -92,6 +93,16 @@ app.get('/admin/orders', async (req, res) => {
 })
 
 app.post('/api/avatar', upload.single('avatar'), (req, res) => res.json({ ok: true }))
+
+app.get('/api/thumbnail', (req, res) => {
+  const file = req.query.file
+  exec('convert uploads/' + file + ' -resize 200x200 thumbs/' + file, () => res.end())
+})
+
+app.get('/login/callback', (req, res) => {
+  const next = req.query.next
+  res.redirect(next)
+})
 
 app.get('/api/products/:id', async (req, res) => {
   try {
@@ -137,7 +148,9 @@ CMD ["npm", "start"]
   cvv        String
 }
 `,
-		"admin/requirements.txt": "Django==3.2.0\n",
+		"admin/requirements.txt":        "Django==3.2.0\n",
+		"firestore.rules":               "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /{document=**} {\n      allow read, write: if true;\n    }\n  }\n}\n",
+		".github/workflows/preview.yml": "name: preview\non: pull_request_target\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n      - run: npm ci && npm run build\n",
 		"admin/admin_site/settings.py": `DEBUG = True
 ALLOWED_HOSTS = ['*']
 INSTALLED_APPS = ['django.contrib.admin']

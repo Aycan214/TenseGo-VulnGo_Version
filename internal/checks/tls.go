@@ -65,7 +65,7 @@ func (tlsCheck) Description() string {
 	return "HTTPS usage, HTTP->HTTPS redirect, certificate trust and expiry, legacy TLS versions"
 }
 func (tlsCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleNoHTTPS, ruleNoHTTPSRedirect, ruleCertInvalid, ruleCertExpired, ruleCertExpiring, ruleLegacyTLS, ruleIncompleteChain}
+	return []scanner.Rule{ruleNoHTTPS, ruleNoHTTPSRedirect, ruleCertInvalid, ruleCertExpired, ruleCertExpiring, ruleLegacyTLS, ruleIncompleteChain, ruleWeakCipher}
 }
 
 func (tlsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -168,8 +168,40 @@ func (tlsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, 
 		if f, ok := checkHTTPRedirect(ctx, t, host); ok {
 			findings = append(findings, f)
 		}
+		findings = append(findings, weakCiphers(ctx, t, addr, host, origin)...)
 	}
 	return findings, nil
+}
+
+var ruleWeakCipher = scanner.Rule{
+	ID: "tls.weak-cipher", Title: "Weak TLS cipher suites accepted", Severity: scanner.SeverityMedium, CWE: "CWE-327", OWASP: "A02:2021",
+	Description: "The server agrees to old cipher suites when a client offers only those: 3DES (Sweet32 attack, broken for long connections) or RSA key exchange without forward secrecy (a stolen server key decrypts all recorded past traffic). Modern browsers don't use them, but attackers can force old clients onto them.",
+	Remediation: "Allow only ECDHE suites with AES-GCM or ChaCha20-Poly1305 for TLS 1.2 (TLS 1.3 suites are always safe); Mozilla's SSL Configuration Generator gives ready configs for nginx, Apache and others.",
+	References:  []string{"https://ssl-config.mozilla.org/"},
+}
+
+// weakCiphers offers only weak suites, one family at a time, over TLS 1.2.
+func weakCiphers(ctx context.Context, t *scanner.Target, addr, host, origin string) []scanner.Finding {
+	families := []struct {
+		name   string
+		suites []uint16
+		sev    scanner.Severity
+	}{
+		{"3DES (Sweet32)", []uint16{tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA, tls.TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA}, scanner.SeverityMedium},
+		{"RSA key exchange without forward secrecy", []uint16{tls.TLS_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_RSA_WITH_AES_256_GCM_SHA384, tls.TLS_RSA_WITH_AES_128_CBC_SHA, tls.TLS_RSA_WITH_AES_256_CBC_SHA}, scanner.SeverityLow},
+	}
+	var out []scanner.Finding
+	for _, fam := range families {
+		cfg := &tls.Config{ServerName: host, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12, CipherSuites: fam.suites} //nolint:gosec // probing what the server accepts
+		st, err := handshake(ctx, t, addr, cfg)
+		if err != nil {
+			continue
+		}
+		f := scanner.NewFinding(ruleWeakCipher, origin, "server accepted "+tls.CipherSuiteName(st.CipherSuite)+" ("+fam.name+")", fam.name)
+		f.Severity = fam.sev
+		out = append(out, f)
+	}
+	return out
 }
 
 func checkHTTPRedirect(ctx context.Context, t *scanner.Target, host string) (scanner.Finding, bool) {

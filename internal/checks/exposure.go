@@ -164,7 +164,42 @@ func magicMatch(magic []byte, what string) func(r *scanner.Response) (string, bo
 
 func sev(s scanner.Severity) *scanner.Severity { return &s }
 
+var ruleInternalStatus = scanner.Rule{
+	ID: "exposure.internal-status", Title: "Status or metrics endpoint reveals internals", Severity: scanner.SeverityLow, CWE: "CWE-200", OWASP: owaspA05,
+	Description: "A public health, status or metrics endpoint returns internal details: database and cache status, versions, hostnames, memory, the process command line or Prometheus metrics. It tells attackers what you run and when it struggles; metrics often include business numbers too.",
+	Remediation: "Keep the public health check to a bare {\"status\":\"ok\"}; serve detailed health, /metrics and /debug/vars only on an internal port or behind authentication.",
+}
+
+// internalStatusKeys are details a public health check shouldn't show.
+var internalStatusKeys = regexp.MustCompile(`(?i)"(database|db|redis|postgres\w*|mysql|mongo\w*|elasticsearch|rabbitmq|kafka|diskSpace|disk|heap\w*|memory|mem\w*|hostname|host|uptime|commit|git|build\w*|version|dependencies|components|checks|env|environment)"\s*:`)
+
+func healthDetails(r *scanner.Response) (string, bool) {
+	if r.IsHTML() {
+		return "", false
+	}
+	keys := map[string]bool{}
+	for _, m := range internalStatusKeys.FindAllStringSubmatch(string(r.Body), 30) {
+		keys[strings.ToLower(m[1])] = true
+	}
+	if len(keys) < 2 {
+		return "", false // {"status":"ok"} and similar are fine
+	}
+	var list []string
+	for k := range keys {
+		list = append(list, k)
+	}
+	slices.Sort(list)
+	return "reveals " + joinLimited(list, 6), true
+}
+
 var exposureProbes = []exposureProbe{
+	{path: "/health", rule: ruleInternalStatus, match: healthDetails},
+	{path: "/healthz", rule: ruleInternalStatus, match: healthDetails},
+	{path: "/api/health", rule: ruleInternalStatus, match: healthDetails},
+	{path: "/status", rule: ruleInternalStatus, match: healthDetails},
+	{path: "/actuator/health", rule: ruleInternalStatus, match: healthDetails},
+	{path: "/metrics", rule: ruleInternalStatus, match: containsMatch("# TYPE ", true), severity: sev(scanner.SeverityMedium)},
+	{path: "/debug/vars", rule: ruleInternalStatus, match: containsMatch(`"memstats"`, true), severity: sev(scanner.SeverityMedium)},
 	{path: "/.env", rule: ruleEnvFile, match: envMatch},
 	{path: "/.env.local", rule: ruleEnvFile, match: envMatch},
 	{path: "/.env.production", rule: ruleEnvFile, match: envMatch},
@@ -257,7 +292,7 @@ func (exposureCheck) Description() string {
 }
 func (exposureCheck) Rules() []scanner.Rule {
 	return []scanner.Rule{ruleEnvFile, ruleGitExposed, ruleCredentialsFile, ruleDBDump, ruleBackupArchive, ruleDebugEndpoint,
-		ruleConfigFile, ruleDirListing, ruleAPIDocs, ruleAdminPanel, ruleLogFile, ruleWPUsers, ruleFileIndex}
+		ruleConfigFile, ruleDirListing, ruleAPIDocs, ruleAdminPanel, ruleLogFile, ruleWPUsers, ruleFileIndex, ruleInternalStatus}
 }
 
 func (exposureCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {

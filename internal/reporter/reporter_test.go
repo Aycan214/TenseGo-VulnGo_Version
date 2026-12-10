@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"github.com/Errtu0/vulngo/internal/codebase"
 	"os"
 	"path/filepath"
 	"strings"
@@ -355,5 +356,90 @@ func TestNotApplicableAndUnavailable(t *testing.T) {
 	html, err := RenderHTML(rep, scanner.GateResult{})
 	if err != nil || !bytes.Contains(html, []byte("✓ not applicable")) || !bytes.Contains(html, []byte("could not run")) {
 		t.Errorf("html statuses missing: %v", err)
+	}
+}
+
+func TestCycloneDX(t *testing.T) {
+	pkgs := []codebase.Package{
+		{Ecosystem: "npm", Name: "@babel/core", Version: "7.1.2", License: "MIT"},
+		{Ecosystem: "npm", Name: "jest", Version: "29.0.0", Dev: true},
+		{Ecosystem: "PyPI", Name: "Flask_Cors", Version: "3.0.10", License: "MIT OR Apache-2.0"},
+		{Ecosystem: "Go", Name: "github.com/gin-gonic/gin", Version: "1.9.1"},
+		{Ecosystem: "Maven", Name: "com.fasterxml.jackson.core:jackson-databind", Version: "2.9.0"},
+		{Ecosystem: "Packagist", Name: "laravel/framework", Version: "8.0.0", License: "Custom license text"},
+	}
+	data, err := CycloneDX("shop", pkgs, time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		BOMFormat, SpecVersion, SerialNumber string
+		Components                           []struct {
+			Name, Version, Scope, PURL, Group string
+			Licenses                          []struct {
+				License    *struct{ ID, Name string }
+				Expression string
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.BOMFormat != "CycloneDX" || doc.SpecVersion != "1.5" || !strings.HasPrefix(doc.SerialNumber, "urn:uuid:") || len(doc.Components) != 6 {
+		t.Fatalf("doc: %+v", doc)
+	}
+	purls := map[string]int{}
+	for i, c := range doc.Components {
+		purls[c.PURL] = i
+	}
+	for _, want := range []string{"pkg:npm/%40babel/core@7.1.2", "pkg:npm/jest@29.0.0", "pkg:pypi/flask-cors@3.0.10", "pkg:golang/github.com/gin-gonic/gin@v1.9.1",
+		"pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.9.0", "pkg:composer/laravel/framework@8.0.0"} {
+		if _, ok := purls[want]; !ok {
+			t.Errorf("missing purl %s in %v", want, purls)
+		}
+	}
+	c := doc.Components[purls["pkg:npm/jest@29.0.0"]]
+	if c.Scope != "optional" {
+		t.Errorf("dev dependencies are optional: %s", c.Scope)
+	}
+	if l := doc.Components[purls["pkg:pypi/flask-cors@3.0.10"]].Licenses; len(l) != 1 || l[0].Expression != "MIT OR Apache-2.0" {
+		t.Errorf("expression license: %+v", l)
+	}
+	if l := doc.Components[purls["pkg:composer/laravel/framework@8.0.0"]].Licenses; len(l) != 1 || l[0].License == nil || l[0].License.Name == "" {
+		t.Errorf("non-SPDX license goes in name: %+v", l)
+	}
+	if g := doc.Components[purls["pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.9.0"]]; g.Group != "com.fasterxml.jackson.core" || g.Name != "jackson-databind" {
+		t.Errorf("maven group: %+v", g)
+	}
+}
+
+func TestImportSARIF(t *testing.T) {
+	sarif := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"CodeQL","rules":[
+ {"id":"js/sql-injection","shortDescription":{"text":"Database query built from user-controlled sources"},"help":{"text":"Use parameters."},
+  "properties":{"security-severity":"8.8","tags":["security","external/cwe/cwe-089"]}},
+ {"id":"js/unused-local-variable","shortDescription":{"text":"Unused variable"},"defaultConfiguration":{"level":"note"}}]}},
+ "results":[
+ {"ruleId":"js/sql-injection","message":{"text":"This query depends on a user-provided value."},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/db.js","uriBaseId":"%SRCROOT%"},"region":{"startLine":12}}}]},
+ {"ruleId":"js/unused-local-variable","level":"note","message":{"text":"Unused variable x."},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/a.js"},"region":{"startLine":3}}}]}]}]}`
+	p := filepath.Join(t.TempDir(), "codeql.sarif")
+	if err := os.WriteFile(p, []byte(sarif), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fs, rules, tools, err := ImportSARIF([]string{p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) != 2 || len(rules) != 2 || strings.Join(tools, ",") != "CodeQL" {
+		t.Fatalf("import: %d findings %d rules %v", len(fs), len(rules), tools)
+	}
+	sql := fs[0]
+	if sql.RuleID != "import.codeql.js-sql-injection" || sql.Severity != scanner.SeverityHigh || sql.CWE != "CWE-89" || sql.Location() != "src/db.js:12" || sql.Check != "import" || sql.Category != scanner.CategoryCode {
+		t.Errorf("sql finding: %+v", sql)
+	}
+	if fs[1].Severity != scanner.SeverityLow {
+		t.Errorf("a note is low: %s", fs[1].Severity)
+	}
+	if _, _, _, err := ImportSARIF([]string{filepath.Join(t.TempDir(), "missing.sarif")}); err == nil {
+		t.Error("a missing file is an error")
 	}
 }

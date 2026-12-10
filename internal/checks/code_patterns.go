@@ -214,7 +214,34 @@ func (sqlCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, 
 	if err != nil {
 		return nil, err
 	}
-	return hitFindings(ruleSQLBuilt, findPatterns(r, sqlPatterns), lineEvidence), ctx.Err()
+	// With the flow analysis, a query that request data reaches is high; one
+	// built from other variables (column names, constants) is medium.
+	var hits []sinkHit
+	for _, p := range sqlPatterns {
+		for _, f := range r.Source(p.langs...) {
+			code := f.Code()
+			for _, loc := range p.re.FindAllStringIndex(code, 20) {
+				start := loc[0]
+				if code[start] == '\n' {
+					start++
+				}
+				line := f.Line(start)
+				args := code[start:loc[1]]
+				if open := strings.IndexByte(code[start:loc[1]], '('); open >= 0 {
+					args = callArgs(code, start+open)
+				}
+				src, tainted := flowFrom(f, line, args)
+				h := sinkHit{codeHit: codeHit{file: f, line: line}, sev: scanner.SeverityMedium, fromSrc: src, what: "SQL"}
+				if tainted {
+					h.sev = scanner.SeverityHigh
+				} else {
+					h.note = "built from variables: make sure none of them comes from the request"
+				}
+				hits = append(hits, h)
+			}
+		}
+	}
+	return sinkFindings(ruleSQLBuilt, hits), ctx.Err()
 }
 
 // ---- logging (2.12) -----------------------------------------------------------

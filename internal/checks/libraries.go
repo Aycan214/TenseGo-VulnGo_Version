@@ -173,11 +173,23 @@ func (librariesCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Fin
 		}
 	}
 
+	// Every library version found is checked against OSV's npm advisories;
+	// the curated table still reports end-of-life versions, and stands in
+	// for OSV when it can't be asked (--offline, no network).
 	var findings []scanner.Finding
+	var checked map[string]bool
+	osvOK := false
+	if !t.Offline() {
+		var osvFindings []scanner.Finding
+		osvFindings, checked, osvOK = osvLibraryFindings(ctx, mergeCurated(siteLibraries(allScripts, sources), found))
+		findings = append(findings, osvFindings...)
+	}
 	for _, d := range found {
-		if f, ok := assessLibrary(d); ok {
-			findings = append(findings, f)
+		f, ok := assessLibrary(d)
+		if !ok || (osvOK && f.RuleID == ruleVulnerableLibrary.ID && checked[curatedNpm[d.lib.name]]) {
+			continue
 		}
+		findings = append(findings, f)
 	}
 	slices.SortFunc(findings, func(a, b scanner.Finding) int { return strings.Compare(a.Title, b.Title) })
 	findings = append(findings, supplyChain(t, s)...)
@@ -340,4 +352,19 @@ func supplyChain(t *scanner.Target, s *site) []scanner.Finding {
 			fmt.Sprintf("%d CDN file(s) without integrity: %s", len(noSRI), joinLimited(noSRI, 3)), ""))
 	}
 	return findings
+}
+
+// curatedNpm names the curated libraries' npm packages.
+var curatedNpm = map[string]string{"jQuery": "jquery", "jQuery UI": "jquery-ui", "Bootstrap": "bootstrap", "AngularJS": "angular", "Lodash": "lodash", "Moment.js": "moment"}
+
+// mergeCurated adds the curated table's detections to the generic ones.
+func mergeCurated(generic map[string]detectedLib, curated map[string]detection) map[string]detectedLib {
+	for name, d := range curated {
+		if npm := curatedNpm[name]; npm != "" {
+			if _, ok := generic[npm]; !ok {
+				generic[npm] = detectedLib{version: d.version, source: d.source}
+			}
+		}
+	}
+	return generic
 }

@@ -80,7 +80,7 @@ func (vitalsCheck) Description() string {
 	return "LCP, CLS, Total Blocking Time and transfer size in a real browser: start page and two more page templates on a phone (slow 4G), start page on desktop"
 }
 func (vitalsCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleWebVitals, ruleLCP, ruleCLS, ruleTBT, ruleTransfer}
+	return []scanner.Rule{ruleWebVitals, ruleLCP, ruleCLS, ruleTBT, ruleTransfer, ruleThirdPartyCPU}
 }
 
 // vitalsRun is one measured page load.
@@ -131,7 +131,7 @@ func (vitalsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Findin
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			runs[i].page, errs[i] = renderWith(ctx, t, runs[i].url, browser.RenderOptions{Measure: true, Desktop: runs[i].desktop, Screenshot: i < 2})
+			runs[i].page, errs[i] = renderWith(ctx, t, runs[i].url, browser.RenderOptions{Measure: true, Desktop: runs[i].desktop, Screenshot: i < 2, CPUProfile: i == 0})
 		}()
 	}
 	wg.Wait()
@@ -149,7 +149,60 @@ func (vitalsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Findin
 			ok = append(ok, r)
 		}
 	}
-	return vitalsFindings(t, ok), ctx.Err()
+	findings := vitalsFindings(t, ok)
+	if f, ok := thirdPartyCPU(t, runs[0].url, runs[0].page); ok {
+		findings = append(findings, f)
+	}
+	return findings, ctx.Err()
+}
+
+var ruleThirdPartyCPU = scanner.Rule{
+	ID: "vitals.third-party-cpu", Title: "Third-party scripts keep the main thread busy", Severity: scanner.SeverityLow,
+	Description: "During the measured page load on an emulated mid-range phone, scripts from other domains (tag managers, analytics, chat, ads, A/B testing) ran for a long time on the main thread. While they run, the page can't respond to taps, which hurts Interaction to Next Paint and conversions.",
+	Remediation: "Remove tags you don't use, load the rest after the page is interactive (defer, a consent or interaction trigger, Partytown or a server-side tag manager), and replace heavy widgets with a lightweight placeholder that loads them on click.",
+	References:  []string{"https://web.dev/articles/optimizing-content-efficiency-loading-third-party-javascript"},
+}
+
+const thirdPartyCPUThreshold = 250.0 // ms on the throttled phone
+
+// thirdPartyCPU reports script hosts outside the site that used a lot of
+// main-thread time during the measured load of the start page.
+func thirdPartyCPU(t *scanner.Target, pageURL string, p *browser.Page) (scanner.Finding, bool) {
+	if p == nil || len(p.ScriptCPU) == 0 {
+		return scanner.Finding{}, false
+	}
+	site := registrableDomain(t.URL.Hostname())
+	type usage struct {
+		host string
+		ms   float64
+	}
+	var heavy []usage
+	total := 0.0
+	for host, ms := range p.ScriptCPU {
+		if registrableDomain(host) == site {
+			continue
+		}
+		total += ms
+		if ms >= thirdPartyCPUThreshold/2 {
+			heavy = append(heavy, usage{host, ms})
+		}
+	}
+	if total < thirdPartyCPUThreshold || len(heavy) == 0 {
+		return scanner.Finding{}, false
+	}
+	slices.SortFunc(heavy, func(a, b usage) int { return int(b.ms - a.ms) })
+	var parts []string
+	for i, h := range heavy {
+		if i == 5 {
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%s %.0f ms", h.host, h.ms))
+	}
+	f := scanner.NewFinding(ruleThirdPartyCPU, pageURL, fmt.Sprintf("third-party JavaScript ran %.0f ms on the main thread during load (throttled phone): %s", total, strings.Join(parts, ", ")), "")
+	if total >= 1000 {
+		f.Severity = scanner.SeverityMedium
+	}
+	return f, true
 }
 
 // templatePages picks up to n crawled pages that represent other page

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Errtu0/vulngo/internal/codebase"
 	"github.com/Errtu0/vulngo/internal/scanner"
@@ -189,4 +190,105 @@ func TestDepsAndLicenses(t *testing.T) {
 		t.Errorf("offline: %v %v queried=%v", fs, err, *queried)
 	}
 	_ = codebase.MaxFiles
+}
+
+func TestMaliciousPackage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/querybatch":
+			fmt.Fprint(w, `{"results":[{"vulns":[{"id":"MAL-2025-4242"}]},{}]}`)
+		case strings.HasSuffix(r.URL.Path, "/MAL-2025-4242"):
+			fmt.Fprint(w, `{"id":"MAL-2025-4242","summary":"Malicious code in evil-colors (npm)"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := osvAPI
+	osvAPI = srv.URL
+	defer func() { osvAPI = old }()
+	dir := writeRepo(t, map[string]string{
+		"package.json":      `{"devDependencies":{"evil-colors":"1.0.1","left-pad":"1.3.0"}}`,
+		"package-lock.json": `{"lockfileVersion":3,"packages":{"":{},"node_modules/evil-colors":{"version":"1.0.1","dev":true},"node_modules/left-pad":{"version":"1.3.0","dev":true}}}`,
+	})
+	target, _ := scanner.NewCodeTarget(scanner.Options{Repo: dir})
+	fs, err := Deps().Run(t.Context(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byRule(fs)
+	m := got["deps.malicious"]
+	if len(m) != 1 || m[0].Severity != scanner.SeverityCritical || !strings.Contains(m[0].Evidence, "evil-colors 1.0.1 is a known malicious package (MAL-2025-4242") || !strings.Contains(m[0].Evidence, "dev dependency") {
+		t.Errorf("malicious package: %v", m)
+	}
+	if len(got["deps.vulnerable"]) != 0 {
+		t.Errorf("a malicious package is not also an ordinary vulnerability: %v", got["deps.vulnerable"])
+	}
+}
+
+func TestSiteLibrariesFromOSV(t *testing.T) {
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/querybatch":
+			var body struct {
+				Queries []struct {
+					Package struct{ Name string }
+					Version string
+				}
+			}
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &body)
+			var results []string
+			for _, q := range body.Queries {
+				switch q.Package.Name {
+				case "lodash":
+					results = append(results, `{"vulns":[{"id":"GHSA-lodash-1"}]}`)
+				case "dompurify":
+					results = append(results, `{"vulns":[{"id":"GHSA-purify-1"}]}`)
+				default:
+					results = append(results, `{}`)
+				}
+			}
+			fmt.Fprintf(w, `{"results":[%s]}`, strings.Join(results, ","))
+		case strings.HasSuffix(r.URL.Path, "/GHSA-lodash-1"):
+			fmt.Fprint(w, `{"id":"GHSA-lodash-1","aliases":["CVE-2021-23337"],"summary":"Command injection","database_specific":{"severity":"HIGH"},"affected":[{"package":{"ecosystem":"npm","name":"lodash"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"4.17.21"}]}]}]}`)
+		case strings.HasSuffix(r.URL.Path, "/GHSA-purify-1"):
+			fmt.Fprint(w, `{"id":"GHSA-purify-1","summary":"mXSS","database_specific":{"severity":"MODERATE"},"affected":[{"package":{"ecosystem":"npm","name":"dompurify"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"2.0.17"}]}]}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer stub.Close()
+	old := osvAPI
+	osvAPI = stub.URL
+	defer func() { osvAPI = old }()
+
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<html><head><title>x</title><script src="https://cdn.jsdelivr.net/npm/lodash@4.17.15/lodash.min.js"></script><script src="/app.js"></script></head><body>hi</body></html>`)
+		case "/app.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, "/*! @license DOMPurify 2.0.8 | (c) Cure53 */\n/*! Copyright 2020 Acme Inc */\nvar x=1;")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer site.Close()
+	target, _ := scanner.NewTarget(site.URL, scanner.Options{Timeout: 5 * time.Second})
+	rep := scanner.Run(t.Context(), target, []scanner.Check{Libraries()}, scanner.RunOptions{})
+	var titles []string
+	for _, f := range rep.Findings {
+		if f.RuleID == "libraries.vulnerable" {
+			titles = append(titles, f.Title+" | "+f.Evidence)
+		}
+	}
+	got := strings.Join(titles, "\n")
+	if !strings.Contains(got, "lodash 4.17.15 has known vulnerabilities") || !strings.Contains(got, "upgrade to 4.17.21") || !strings.Contains(got, "dompurify 2.0.8 has known vulnerabilities") {
+		t.Errorf("OSV library findings:\n%s", got)
+	}
+	if strings.Contains(strings.ToLower(got), "acme") {
+		t.Errorf("unknown banner names must not be looked up:\n%s", got)
+	}
 }

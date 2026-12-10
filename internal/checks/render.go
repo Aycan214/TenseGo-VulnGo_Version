@@ -73,7 +73,7 @@ func renderWith(ctx context.Context, t *scanner.Target, rawURL string, ro browse
 	if st.b == nil {
 		return nil, st.unavailable()
 	}
-	key := fmt.Sprintf("render|%t|%t|%t|%t|%t|%s", ro.Measure, ro.Desktop, ro.Screenshot, ro.Axe, ro.Coverage, rawURL)
+	key := fmt.Sprintf("render|%t|%t|%t|%t|%t|%t|%t|%s", ro.Measure, ro.Desktop, ro.Screenshot, ro.Axe, ro.Coverage, ro.Keyboard, ro.CPUProfile, rawURL)
 	v, err := t.Memo(key, func() (any, error) {
 		return st.b.Render(ctx, rawURL, ro)
 	})

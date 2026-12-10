@@ -67,7 +67,7 @@ func (performanceCheck) Description() string {
 	return "Compression, HTTP/2, response time, redirect chains, caching headers, page weight, render-blocking scripts, large images, images without dimensions"
 }
 func (performanceCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleCompression, ruleNoHTTP2, ruleSlowResponse, ruleRedirectChain, ruleCacheHeaders, ruleHeavyPage, ruleRenderBlocking, ruleLargeImages, ruleImageDimensions, ruleDevBuild}
+	return []scanner.Rule{ruleCompression, ruleNoHTTP2, ruleSlowResponse, ruleRedirectChain, ruleCacheHeaders, ruleHeavyPage, ruleRenderBlocking, ruleLargeImages, ruleImageDimensions, ruleDevBuild, ruleNoCDN, ruleNoHTTP3, ruleNoIPv6}
 }
 
 func (performanceCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -168,6 +168,9 @@ func (performanceCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.F
 			f.Severity = scanner.SeverityMedium
 		}
 		findings = append(findings, f)
+	}
+	if !local {
+		findings = append(findings, deliveryHints(ctx, t, main)...)
 	}
 	if main.IsHTML() {
 		findings = append(findings, pageHints(ctx, t)...)
@@ -358,4 +361,61 @@ func largeImages(ctx context.Context, t *scanner.Target, images []string) (scann
 		f.Severity = scanner.SeverityMedium
 	}
 	return f, true
+}
+
+var (
+	ruleNoCDN = scanner.Rule{
+		ID: "performance.no-cdn", Title: "No CDN or WAF in front of the site", Severity: scanner.SeverityInfo,
+		Description: "The response headers show no CDN or web application firewall (Cloudflare, CloudFront, Fastly, Akamai, Vercel, Netlify, Bunny, Sucuri, ...). Visitors far from the server wait longer, and the server takes every request, bots and floods included.",
+		Remediation: "Put a CDN in front of the site (most have a free tier); it caches static files near visitors and filters abusive traffic.",
+	}
+	ruleNoHTTP3 = scanner.Rule{
+		ID: "performance.no-http3", Title: "HTTP/3 not offered", Severity: scanner.SeverityInfo,
+		Description: "The server doesn't advertise HTTP/3 (Alt-Svc: h3). HTTP/3 connects faster and copes better with mobile networks that lose packets.",
+		Remediation: "Enable HTTP/3 on the CDN or web server (one switch on Cloudflare and most CDNs; nginx 1.25+ supports it with quic).",
+	}
+	ruleNoIPv6 = scanner.Rule{
+		ID: "performance.no-ipv6", Title: "Site not reachable over IPv6", Severity: scanner.SeverityInfo,
+		Description: "The host has no AAAA record. Many mobile networks are IPv6-first and reach IPv4-only sites through translation gateways, which adds latency.",
+		Remediation: "Add an AAAA record (CDNs and most hosts provide one) and make sure the web server listens on IPv6.",
+	}
+)
+
+// cdnHeader recognises responses served through a CDN or WAF.
+var cdnHeader = regexp.MustCompile(`(?i)^(?:cf-ray|x-amz-cf-id|x-amz-cf-pop|x-served-by|x-fastly-request-id|x-akamai[\w-]*|akamai-[\w-]+|x-vercel-id|x-nf-request-id|x-azure-ref|x-cdn|x-bunny[\w-]*|cdn-\w+|x-sucuri-id|x-iinfo|x-github-request-id|x-cache|fly-request-id|x-goog-[\w-]+|via)$`)
+var cdnValue = regexp.MustCompile(`(?i)cloudflare|cloudfront|fastly|akamai|varnish|vercel|netlify|bunny|sucuri|imperva|incapsula|google|azure|cdn77|keycdn|stackpath|gcore|edgecast`)
+
+// deliveryHints reports a missing CDN, HTTP/3 and IPv6 (informational).
+func deliveryHints(ctx context.Context, t *scanner.Target, main *scanner.Response) []scanner.Finding {
+	var out []scanner.Finding
+	host := t.URL.Hostname()
+	page := t.URL.String()
+	cdn := false
+	for k, vals := range main.Header {
+		v := strings.Join(vals, " ")
+		if cdnHeader.MatchString(k) && (strings.ToLower(k) != "via" && strings.ToLower(k) != "x-cache" || cdnValue.MatchString(v)) {
+			cdn = true
+		}
+		if strings.EqualFold(k, "Server") && cdnValue.MatchString(v) {
+			cdn = true
+		}
+	}
+	if !cdn && platformSuffix(host) == "" {
+		out = append(out, scanner.NewFinding(ruleNoCDN, page, "no CDN or WAF headers (Server: "+orUnknown(main.Header.Get("Server"))+")", ""))
+	}
+	if !strings.Contains(strings.ToLower(main.Header.Get("Alt-Svc")), "h3") {
+		out = append(out, scanner.NewFinding(ruleNoHTTP3, page, "no Alt-Svc: h3 header", ""))
+	}
+	if !isIPAddress(host) {
+		if ans, err := doh(ctx, host, "AAAA"); err == nil && ans.Status == 0 {
+			v6 := false
+			for _, a := range ans.Answer {
+				v6 = v6 || a.Type == 28
+			}
+			if !v6 {
+				out = append(out, scanner.NewFinding(ruleNoIPv6, page, "no AAAA record for "+host, ""))
+			}
+		}
+	}
+	return out
 }

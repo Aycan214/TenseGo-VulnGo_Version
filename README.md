@@ -91,14 +91,16 @@ default, and CI-ready with SARIF output, a quality gate and baselines.
 > RDAP query (rdap.org), DNS-over-HTTPS (cloudflare-dns.com) for CAA/DNSSEC,
 > and the public certificate logs (Cert Spotter, crt.sh). In browser mode, a
 > headless browser opens the crawled pages like a visitor would (your
-> scripts and third-party tags run). It never submits forms, clicks (except
-> the cookie banner's Reject button when you pass `--consent-test`),
+> scripts and third-party tags run). It never submits forms or clicks (except
+> the cookie banner's Reject button when you pass `--consent-test`); the
+> keyboard check only presses Tab to move focus,
 > brute-forces or sends attack payloads, and your `-H` headers are never sent
 > anywhere but your site. Skip the third-party lookups with
 > `--skip domain,subdomains` and the browser with `--browser off`. In repo
 > mode vulngo only reads files and runs read-only git commands (nothing in the
 > repository is built or executed); package names and versions, never code,
-> are sent to OSV and deps.dev unless you pass `--offline`. **Only scan
+> are sent to OSV and deps.dev unless you pass `--offline` (site scans send
+> the versions of popular JavaScript libraries the pages load). **Only scan
 > systems you own or are authorized to test.**
 
 Part of the Larch Studios preflight toolkit, alongside tensgo for load testing.
@@ -221,36 +223,37 @@ vulngo repo ./demo-repo
 
 | Check | Category | What it finds |
 | --- | --- | --- |
-| `tls` | Security | Plain HTTP, missing HTTP→HTTPS redirect, untrusted / expired / expiring certificates, TLS 1.0/1.1 still accepted, an incomplete certificate chain (the intermediate certificate is missing: browsers repair it, apps, API clients and payment webhooks fail) |
-| `headers` | Security | Missing or weak HSTS, missing CSP or CSP with `unsafe-inline`/`unsafe-eval`/wildcards, clickjacking, missing `nosniff`, missing Referrer-Policy. HSTS, CSP and frame protection are rated by what is at stake (see below), missing Permissions-Policy and Cross-Origin-Opener-Policy (info) |
-| `cookies` | Security | Session cookies without `Secure`, `HttpOnly` or `SameSite`; in browser mode, session or token cookies that scripts can read |
+| `tls` | Security | Plain HTTP, missing HTTP→HTTPS redirect, untrusted / expired / expiring certificates, TLS 1.0/1.1 still accepted, an incomplete certificate chain (the intermediate certificate is missing: browsers repair it, apps, API clients and payment webhooks fail), weak cipher suites (3DES, RSA key exchange without forward secrecy) |
+| `headers` | Security | Missing or weak HSTS, missing CSP or CSP with `unsafe-inline`/`unsafe-eval`/wildcards, clickjacking, missing `nosniff`, missing Referrer-Policy. HSTS, CSP and frame protection are rated by what is at stake (see below), missing Permissions-Policy and Cross-Origin-Opener-Policy (info), HSTS preload eligibility |
+| `cookies` | Security | Session cookies without `Secure`, `HttpOnly` or `SameSite`; in browser mode, session or token cookies that scripts can read, login or API tokens kept in localStorage / sessionStorage (browser mode) |
 | `cors` | Security | Origin reflection, `null` origin and suffix-match bypasses, especially with credentials |
 | `disclosure` | Security | Version numbers in `Server` / `X-Powered-By`, stack traces, framework debug pages and toolbars (Django, Werkzeug, Rails, Laravel Ignition/Debugbar, Symfony), SQL errors, missing or expired `security.txt` |
-| `exposure` | Security | `.env`, `.git`, cloud/npm/docker credentials, SSH keys, SQL dumps, backup archives, log files, pprof / actuator / phpinfo, phpMyAdmin / Adminer, Laravel Telescope / Horizon / Ignition / `laravel.log`, WordPress `wp-config` backups / `debug.log` / user listing, `.DS_Store`, config files, directory listings, API docs |
+| `exposure` | Security | `.env`, `.git`, cloud/npm/docker credentials, SSH keys, SQL dumps, backup archives, log files, pprof / actuator / phpinfo, phpMyAdmin / Adminer, Laravel Telescope / Horizon / Ignition / `laravel.log`, WordPress `wp-config` backups / `debug.log` / user listing, `.DS_Store`, config files, directory listings, API docs, health, status, /metrics and /debug/vars endpoints that reveal internals |
 | `frontend` | Security | Secret keys in the HTML and same-site JavaScript of every crawled page: Supabase `service_role` and secret keys, database URLs with passwords, Stripe, AWS, GitHub, GitLab, npm, Shopify, DigitalOcean, PayPal/Braintree, Square, Slack/Discord webhooks, SendGrid, Mailgun, Mailchimp, Telegram bots, OpenAI, Anthropic, Groq, xAI, Hugging Face, Replicate, private keys; downloadable source maps. Public keys (Supabase anon, Stripe `pk_`) are not reported |
 | `subdomains` | Security | Subdomains from certificate transparency logs and DNS: takeovers (a CNAME to a deleted GitHub Pages site, S3 bucket, Azure or Heroku app…), dangling CNAMEs, staging/dev sites open to the public, an inventory of what is visible |
 | `methods` | Security | `TRACE` enabled |
 | `leaks` | Security | Password forms sent with GET (or no method), tokens / API keys / session IDs in URLs (masked; analytics IDs ignored), logged-in pages without `Cache-Control: private` (authenticated scans), publicly listable S3 / Google Cloud Storage / Azure Blob / DigitalOcean Spaces buckets the pages load from, GraphQL introspection |
 | `wordpress` | Security | WordPress sites only: core and plugin versions compared with wordpress.org, XML-RPC enabled, version shown in the generator tag, feed or readme.html, plugin and theme inventory |
-| `libraries` | Security | jQuery, jQuery UI, Bootstrap, AngularJS, Lodash and Moment.js versions with known CVEs or past end of life (from CDN URLs and file banners), scripts from compromised CDNs (polyfill.io and its sister domains), fixed-version CDN files without Subresource Integrity |
+| `libraries` | Security | jQuery, jQuery UI, Bootstrap, AngularJS, Lodash and Moment.js versions with known CVEs or past end of life (from CDN URLs and file banners), scripts from compromised CDNs (polyfill.io and its sister domains), fixed-version CDN files without Subresource Integrity; versions read from CDN URLs and bundle banners are checked against every OSV npm advisory (falls back to the curated table with --offline) |
 | `privacy` | Privacy & consent | Trackers (Google Analytics / Ads / Tag Manager, Meta Pixel, Hotjar, Clarity, Yandex Metrica, TikTok, LinkedIn, X, Criteo, Segment, Mixpanel) without a consent platform or Google Consent Mode, tracker inventory (in browser mode: from the requests the page really makes), tracking cookies set before consent (by the server, and in browser mode by scripts), no privacy / cookie / KVKK link, personal-data forms over HTTP, Google Fonts, cookie banners without a Reject button, and with `--consent-test` (browser mode) trackers or tracking cookies that still appear after clicking Reject |
 | `legal` | Privacy & consent | Privacy notice contents (KVKK art. 10 / GDPR art. 13), notice tied to a consent checkbox (KVKK 2026/347), personal-data forms without a notice, cookie policy vs the cookies actually set, terms of use, Turkish shops: seller details under "İletişim" (e-commerce regulation 29.12.2022 art. 5: trade name, MERSİS, address, KEP, e-mail, phone, chamber), distance sales / pre-contract information / returns links, newsletter consent (İYS), services abroad (KVKK art. 9), Impressum for German and Austrian sites (§ 5 DDG), EU accessibility statement for shops, server country (RDAP). Hints for a launch review, not legal advice |
 | `migration` | SEO & sharing | Runs with `--old-urls` (or `--resolve`): old URLs that now return an error (high when 10 % or more), temporary 302/307 redirects, redirect chains, old URLs all redirected to the home page (soft 404), and before a server switch a DNS TTL over one hour |
 | `seo` | SEO & sharing | Leftover `noindex` (meta or `X-Robots-Tag`), `robots.txt` blocking everything, canonical URLs pointing to another host (staging canonicals are high), missing or duplicate titles and descriptions, missing h1 / viewport / `lang`, sitemap entries that fail, Open Graph previews, favicon, soft 404s, www and non-www both serving the site, content that only appears after JavaScript (invisible to AI crawlers and link previews) |
 | `indexing` | SEO & sharing | Canonical tags pointing at 404s or redirects, sitemap pages no page links to (only after a complete crawl), robots.txt rules that block CSS/JS for Googlebot, internal links through redirects, the same page answering at several URLs (trailing slash, letter case, `/index.html`), unreadable URLs, pages under 150 words, missing Search Console verification, no analytics, no `llms.txt` (informational) |
 | `markup` | SEO & sharing | JSON-LD that does not parse or lacks properties Google requires (Product, Offer, Article, BreadcrumbList, FAQPage, Event, LocalBusiness…), shop pages without Product data, invalid or non-reciprocal hreflang, multilingual sites without hreflang, several h1, titles over 60 / descriptions outside 50–160 characters, missing `twitter:card`, broken / relative / too small `og:image`, missing apple-touch-icon, manifest or theme-color, broken or default web app manifest |
-| `performance` | Performance | No gzip/brotli, no HTTP/2, slow time to first byte, redirect chains, static files without caching headers, heavy HTML/JavaScript, render-blocking scripts in `<head>`, images over 500 KB, images without width/height (layout shift), a development build or dev server in production (React/Vue/Angular development mode, Vite or webpack hot reload, next dev) |
+| `performance` | Performance | No gzip/brotli, no HTTP/2, slow time to first byte, redirect chains, static files without caching headers, heavy HTML/JavaScript, render-blocking scripts in `<head>`, images over 500 KB, images without width/height (layout shift), a development build or dev server in production (React/Vue/Angular development mode, Vite or webpack hot reload, next dev), no CDN or WAF, no HTTP/3, no IPv6 (informational) |
 | `accessibility` | Accessibility | Images without alt text, form fields without a label, buttons and links without an accessible name, `user-scalable=no` / `maximum-scale` below 2, iframes without a title, `tabindex` above 0 |
 | `quality` | Content & links | Broken links (with the page that links to them) and assets, mixed content on HTTPS pages, `localhost` / staging URLs in production code, lorem ipsum |
 | `content` | Content & links | Starter template titles, descriptions and icons ("Create Next App", "Vite + React", "Just another WordPress site", "Welcome to nginx!"), test or dummy content ("test product", "deneme ürünü", "TODO:"), outdated copyright year, no email / phone / contact page (medium for shops), broken links to other sites (checked without your headers; bot-blocking answers count as unknown), payments still in test mode (Stripe test keys, iyzico/PayPal/Square/Paddle sandboxes), public contact, sign-up and newsletter forms without CAPTCHA or honeypot |
-| `endpoints` | Content & links | API endpoints found in the pages' requests, JavaScript bundles, forms and public OpenAPI docs; 500s (with leaked stack traces as high) on harmless malformed input, JSON APIs answering errors with HTML, made-up API routes answering 200, forms posting to missing script files, the web server's default 404 page, no front-end error monitoring |
-| `vitals` | Performance | Browser mode: LCP, CLS, Total Blocking Time and transfer size of the start page and two more page templates on an emulated mid-range phone (4x slower CPU, slow 4G), and of the start page on desktop (10 Mbps) |
+| `endpoints` | Content & links | API endpoints found in the pages' requests, JavaScript bundles, forms and public OpenAPI docs; 500s (with leaked stack traces as high) on harmless malformed input, JSON APIs answering errors with HTML, made-up API routes answering 200, forms posting to missing script files, the web server's default 404 page, no front-end error monitoring, Netlify Forms markup on a site Netlify doesn't serve |
+| `vitals` | Performance | Browser mode: LCP, CLS, Total Blocking Time and transfer size of the start page and two more page templates on an emulated mid-range phone (4x slower CPU, slow 4G), and of the start page on desktop (10 Mbps), third-party scripts that keep the main thread busy during load (CPU profile on the throttled phone) |
 | `contrast` | Accessibility | Browser mode: text below WCAG AA contrast (4.5:1, 3:1 for large text), from the computed colours of the rendered pages |
 | `wcag` | Accessibility | Browser mode: axe-core's automated WCAG 2.2 A/AA and best-practice rules on every rendered page, one finding per failing rule with the WCAG criterion, example elements and a fix guide (rules vulngo already checks itself, such as contrast and alt text, are not repeated) |
+| `keyboard` | Accessibility | Presses Tab through the start page and one more page in the browser: links, buttons and fields with no visible focus indicator (WCAG 2.4.7), focus that gets stuck (keyboard trap, 2.1.2), long navigation without a skip link (2.4.1) |
 | `runtime` | Content & links | Browser mode: uncaught JavaScript errors, console errors, and API calls, scripts or fonts that fail while the pages run |
 | `mobile` | Mobile & visual | Browser mode: pages wider than the phone screen (with the element that sticks out), crowded tap targets under 24x24 px (WCAG 2.5.8), more than 40% of text under 12 px, popups covering 40% or more of the first screen (cookie banners exempt) |
 | `assets` | Performance | Browser mode: images downloaded far larger than displayed, large JPEG/PNG that should be WebP/AVIF, images below the fold without `loading="lazy"`, JavaScript and CSS downloaded but unused on load (DevTools coverage), web fonts without `font-display`, third-party domains with their download size |
-| `domain` | Email & domain | Missing / weak / duplicate SPF, missing DMARC or `p=none`, no DKIM key at common selectors, no MX, domain registration expiring (RDAP), no CAA record, DNSSEC off. Skipped for sites on shared platform domains (`*.vercel.app`, `*.netlify.app`, `*.github.io`…) |
+| `domain` | Email & domain | Missing / weak / duplicate SPF, missing DMARC or `p=none`, no DKIM key at common selectors, no MX, domain registration expiring (RDAP), no CAA record, DNSSEC off. Skipped for sites on shared platform domains (`*.vercel.app`, `*.netlify.app`, `*.github.io`…), MTA-STS and TLS-RPT for domains that receive mail, BIMI once DMARC is enforced |
 
 ### Code checks (repo mode)
 
@@ -261,18 +264,22 @@ Run with `vulngo repo <dir>` or `vulngo <url> --repo <dir>`; findings point at
 | --- | --- |
 | `secrets` | Provider keys in the code (Stripe, AWS, GitHub, OpenAI, Anthropic, iyzico/PayTR, Slack, SendGrid, Google service accounts, database URLs with passwords, private keys, ...), hard-coded passwords and tokens, committed `.env` files with secrets, `.env` files git doesn't ignore, committed key stores |
 | `history` | Keys and `.env` files committed in the past that are still in the git history (all branches, up to 5000 commits) |
-| `deps` | Packages with known CVEs in npm, yarn, pnpm, pip, poetry, uv, Pipfile, Composer, Go, Ruby, Cargo, Maven/Gradle and NuGet lockfiles (OSV database), with the version that fixes them; manifests without a lockfile |
+| `deps` | Packages with known CVEs in npm, yarn, pnpm, pip, poetry, uv, Pipfile, Composer, Go, Ruby, Cargo, Maven/Gradle and NuGet lockfiles (OSV database), with the version that fixes them; manifests without a lockfile; known malicious packages (OSV `MAL-` advisories) as critical, even as dev dependencies; `--sbom bom.json` writes a CycloneDX 1.5 SBOM |
 | `licenses` | Runtime dependencies under AGPL, SSPL, BUSL or non-commercial licenses, GPL dependencies, packages without a license |
 | `passwords` | Passwords hashed with MD5/SHA instead of bcrypt/Argon2/scrypt, passwords saved or compared in plain text (including Django's `objects.create(password=...)`), bcrypt cost below 10 |
-| `sql` | SQL assembled with concatenation, template literals, f-strings, `sprintf` or interpolation and passed to raw query functions (Node, Python, PHP, Go, Java, C#, Ruby) |
+| `sql` | SQL assembled with concatenation, template literals, f-strings, `sprintf` or interpolation and passed to raw query functions (Node, Python, PHP, Go, Java, C#, Ruby); with the flow analysis, high when request data reaches the query (source line shown), medium when it is built from other variables |
+| `injection` | Request data that reaches shell commands, file paths (path traversal, PHP include), outgoing requests (SSRF), redirects, `eval` and run-time templates, followed through local variables with the source line shown; unsafe deserialization (pickle, `yaml.load`, `unserialize`, `ObjectInputStream`, `BinaryFormatter`) |
+| `xss` | Escaping turned off (`dangerouslySetInnerHTML`, `v-html`, `{@html}`, Blade `{!! !!}`, `\|safe`, `\|raw`, `html_safe`, `template.HTML`, `bypassSecurityTrust`) and URL or request data written as HTML (`innerHTML`, `document.write`, jQuery `.html()`, `echo`, `res.send`) |
+| `dbrules` | Firebase rules open to everyone, still in test mode or open to any signed-in user; Supabase tables without row level security and policies with `true` as their condition |
 | `logging` | Log statements that print passwords, tokens, card numbers or whole request bodies |
 | `pii` | CVV, card number and TCKN / national ID fields stored without encryption, KVKK special category data (health, biometrics, religion, ...) in Prisma, Mongoose, Sequelize, TypeORM, Django, SQLAlchemy, Laravel, Rails, GORM, JPA and SQL schemas |
 | `input` | Request bodies read without any validation library, file uploads without size limits or type checks |
 | `errors` | Missing global error handlers (Express, Next.js, Flask, Django, Fiber/Echo/Gin), stack traces and internal error messages sent to clients |
 | `routes` | Admin, dashboard, internal and export routes without authentication (Express, Next.js, Laravel, Django, FastAPI, Flask, Go, Spring), Django REST Framework allowing anyone by default |
-| `sessions` | Login and sign-up without rate limiting, CSRF protection turned off, JWTs without expiry or signature check, very long sessions, session cookie flags turned off |
+| `sessions` | Login and sign-up without rate limiting, CSRF protection turned off, JWTs without expiry or signature check, very long sessions, session cookie flags turned off, tokens, reset codes and OTPs made with `Math.random`, `random`, `rand`/`mt_rand`, `math/rand` or `java.util.Random` |
 | `config` | Payment providers left in test mode (hard-coded sandboxes, PayTR `test_mode`, test keys in production `.env` files), debug mode in shipped settings (Django, Laravel, Flask, FastAPI, Rails, ASP.NET, Spring), Node without `NODE_ENV=production` or dev servers in containers, database connections without TLS, certificate verification turned off, CORS allowing any origin with credentials, missing security headers (cross-checked with the live site when both are scanned) |
 | `docker` | Containers running as root, unpinned base images, secrets copied or set in the image, `COPY . .` without `.dockerignore`, database ports published on all interfaces, default database passwords, privileged containers and Docker socket mounts |
+| `infra` | GitHub Actions: `pull_request_target` running pull request code, script injection from titles and comments, third-party actions not pinned to a commit, printed secrets, unrestricted token; Kubernetes: privileged and root workloads, no resource limits, committed Secrets; Terraform: public buckets, SSH/RDP/database ports open to 0.0.0.0/0, public and unencrypted databases |
 | `project` | What was scanned (files, languages, frameworks), missing tests, missing CI |
 
 Run `vulngo --list-checks` for every rule ID and its default severity. Every
@@ -462,7 +469,17 @@ gives the full picture.
   `nolint:gosec` and `nosemgrep` annotations are honoured too. Accepted
   findings can also go in `.vulngo.yml`.
 - **In pull requests**: SARIF reports place code findings on their line, so
-  GitHub code scanning annotates the exact line in the pull request.
+  GitHub code scanning annotates the exact line in the pull request, and
+  `--diff-base origin/main` reports code findings only on the lines the pull
+  request adds or changes (plus new files), so old code doesn't block it.
+- **Flow analysis**: inside each function, request data (`req.query`,
+  `request.args`, `$_GET`, `r.FormValue`, ...) is followed through local
+  variables to dangerous calls; findings name the line where the data came
+  in. It does not follow data across functions or files.
+- **Other tools**: `--import-sarif codeql.sarif,semgrep.sarif` merges their
+  results into the same report, score and quality gate.
+- **SBOM**: `--sbom bom.json` writes a CycloneDX 1.5 bill of materials of
+  every package in the lockfiles (purl, version, scope, license when known).
 - **Together with the site**: one report shows the live site and the code side
   by side; the security-header check, for example, notes whether the live site
   already sends the headers the code doesn't set.
@@ -494,7 +511,8 @@ jobs:
           (cd "$RUNNER_TEMP/vulngo" && go build -o "$RUNNER_TEMP/bin/vulngo" .)
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Scan staging and the code
-        run: vulngo "$STAGING_URL" --repo . --fail-on high --output-format sarif,json
+        # on pull requests, only the changed lines can fail the build
+        run: vulngo "$STAGING_URL" --repo . --diff-base origin/${{ github.base_ref || 'main' }} --fail-on high --output-format sarif,json
         env:
           STAGING_URL: ${{ vars.STAGING_URL }}
       - uses: github/codeql-action/upload-sarif@v3
@@ -570,7 +588,10 @@ README or status page. In CI, commit it or upload it with your other reports.
 | `--browser-path` | | Browser executable (default: find Chrome, Edge or Chromium; or set `VULNGO_BROWSER`) |
 | `--browser-pages` | `0` | Crawled pages rendered in the browser (`0` = every crawled page, up to 500) |
 | `--repo` | | Repo mode: the project's code, a folder or a Git link (GitHub, GitLab, Bitbucket, also `.../tree/<branch>/<folder>`); adds the code checks. Without a URL only the code is scanned (same as `vulngo repo <dir or link>`) |
-| `--offline` | `false` | Repo mode: don't query OSV and deps.dev (package names never leave the machine) |
+| `--diff-base` | | Repo mode, for pull requests: report code findings only on lines changed since this branch, tag or commit (e.g. `origin/main`) |
+| `--import-sarif` | | Comma-separated SARIF files from other tools (CodeQL, Semgrep, ...) merged into the report, score and gate |
+| `--sbom` | | Repo mode: write a CycloneDX SBOM (JSON) of the lockfile packages to this file |
+| `--offline` | `false` | Don't query OSV and deps.dev (code dependencies, licenses and site library versions stay on the machine) |
 | `--old-urls` | | Site migration: file with the old site's URLs (one per line, or a sitemap) or the URL of its sitemap; reports old URLs that fail or redirect badly on the new site |
 | `--consent-test` | `false` | Browser mode: click the cookie banner's Reject button and report trackers that still load (an interaction, so opt-in) |
 | `--insecure` | `false` | Skip TLS verification for content checks (certificate problems are still reported) |
@@ -637,10 +658,11 @@ misconfigurations it checks for were not found, nothing more.
   points at the right page (only "everything goes to the home page" is
   recognised). Redirects to another host are not followed, and up to 500 old
   URLs are checked.
-- Repo mode reads code with patterns, not a full program analysis: it does
-  not follow data from the request through functions, so a query built from
-  constants may be reported and a value passed through several helpers may be
-  missed. Admin routes count as protected when an authentication middleware,
+- Repo mode reads code with patterns and a light flow analysis inside each
+  function, not a whole-program analysis: data passed through other functions
+  or files is not followed, so such a vulnerability may be missed, and a
+  query built from trusted variables is still reported (as medium) for
+  review. Admin routes count as protected when an authentication middleware,
   decorator or session check is visible; protection applied far away (an API
   gateway, a mount in another file) can't be seen. The git history search
   stops at 5000 commits or 90 seconds. Licenses come from lockfiles or
@@ -652,6 +674,9 @@ misconfigurations it checks for were not found, nothing more.
   are a lab measurement (emulated phone, throttled CPU and network) without
   user interaction, so INP is approximated by Total Blocking Time; real-user
   values from Search Console can differ.
+- The keyboard check walks up to 40 Tab stops on two pages; it can't judge
+  whether the focus order is logical or whether custom widgets work with
+  arrow keys.
 - Mobile checks and screenshots use an emulated Android phone in Chromium;
   Safari (iPhone) and Firefox rendering differences are not covered.
 - The JavaScript library list is curated (the most commonly outdated ones), not

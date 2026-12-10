@@ -81,7 +81,7 @@ func (domainCheck) Description() string {
 	return "SPF, DMARC and DKIM (email spoofing / spam folder), MX, domain registration expiry, CAA and DNSSEC"
 }
 func (domainCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleSPFMissing, ruleSPFWeak, ruleDMARCMissing, ruleDMARCNone, ruleMXMissing, ruleDomainExpiry, ruleDKIMMissing, ruleCAAMissing, ruleDNSSECMissing}
+	return []scanner.Rule{ruleSPFMissing, ruleSPFWeak, ruleDMARCMissing, ruleDMARCNone, ruleMXMissing, ruleDomainExpiry, ruleDKIMMissing, ruleCAAMissing, ruleDNSSECMissing, ruleMailTLS, ruleBIMI}
 }
 
 func (domainCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -93,6 +93,54 @@ func (domainCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Findin
 		return nil, scanner.NotApplicable("the site runs on the shared platform domain " + p + ", whose email and domain records belong to the platform")
 	}
 	return analyzeDomain(ctx, registrableDomain(host))
+}
+
+var (
+	ruleMailTLS = scanner.Rule{
+		ID: "domain.mail-tls", Title: "Incoming mail encryption not enforced (MTA-STS / TLS-RPT)", Severity: scanner.SeverityInfo,
+		Description: "The domain receives e-mail but publishes no MTA-STS policy (which tells other mail servers to deliver only over verified TLS) or no TLS-RPT address (where they report delivery problems). Without them, mail to you can be downgraded to plain text on the way.",
+		Remediation: "Publish a _mta-sts TXT record and a policy file at https://mta-sts.<domain>/.well-known/mta-sts.txt (start with mode: testing), and a _smtp._tls TXT record with a rua= reporting address.",
+		References:  []string{"https://www.rfc-editor.org/rfc/rfc8461"},
+	}
+	ruleBIMI = scanner.Rule{
+		ID: "domain.bimi", Title: "No BIMI record for your logo in inboxes", Severity: scanner.SeverityInfo,
+		Description: "DMARC is enforced, so the domain can show its logo next to its e-mails in Gmail, Apple Mail and Yahoo with a BIMI record, which makes your mail recognisable and harder to impersonate.",
+		Remediation: "Publish default._bimi TXT \"v=BIMI1; l=https://.../logo.svg\" with an SVG Tiny PS logo (Gmail also requires a verified mark certificate).",
+	}
+)
+
+// mailExtras checks MTA-STS and TLS-RPT for domains that receive mail, and
+// BIMI for domains that already enforce DMARC.
+func mailExtras(ctx context.Context, domain, loc string, hasMX bool, dmarcPolicy string) []scanner.Finding {
+	var out []scanner.Finding
+	has := func(name, prefix string) bool {
+		txt, err := resolver.LookupTXT(ctx, name)
+		if err != nil {
+			return false
+		}
+		for _, r := range txt {
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r)), prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	if hasMX {
+		var missing []string
+		if !has("_mta-sts."+domain, "v=stsv1") {
+			missing = append(missing, "MTA-STS (_mta-sts."+domain+")")
+		}
+		if !has("_smtp._tls."+domain, "v=tlsrptv1") {
+			missing = append(missing, "TLS-RPT (_smtp._tls."+domain+")")
+		}
+		if len(missing) > 0 {
+			out = append(out, scanner.NewFinding(ruleMailTLS, loc, "no "+strings.Join(missing, " and "), ""))
+		}
+	}
+	if (dmarcPolicy == "quarantine" || dmarcPolicy == "reject") && !has("default._bimi."+domain, "v=bimi1") {
+		out = append(out, scanner.NewFinding(ruleBIMI, loc, "DMARC p="+dmarcPolicy+" but no v=BIMI1 record at default._bimi."+domain, ""))
+	}
+	return out
 }
 
 func analyzeDomain(ctx context.Context, domain string) ([]scanner.Finding, error) {
@@ -140,6 +188,7 @@ func analyzeDomain(ctx context.Context, domain string) ([]scanner.Finding, error
 		}
 	}
 
+	dmarcPolicyFound := ""
 	dmarc, err := resolver.LookupTXT(ctx, "_dmarc."+domain)
 	if err != nil && !isNotFound(err) {
 		failures++
@@ -153,6 +202,7 @@ func analyzeDomain(ctx context.Context, domain string) ([]scanner.Finding, error
 				}
 			}
 		}
+		dmarcPolicyFound = policy
 		switch policy {
 		case "":
 			findings = append(findings, scanner.NewFinding(ruleDMARCMissing, loc, "no v=DMARC1 TXT record at _dmarc."+domain, ""))
@@ -165,6 +215,7 @@ func analyzeDomain(ctx context.Context, domain string) ([]scanner.Finding, error
 	}
 
 	findings = append(findings, dnsHardening(ctx, domain, sendsMail)...)
+	findings = append(findings, mailExtras(ctx, domain, loc, hasMX, dmarcPolicyFound)...)
 
 	if expiry, ok := domainExpiry(ctx, domain); ok {
 		left := expiry.Sub(now())

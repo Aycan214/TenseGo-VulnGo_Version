@@ -91,13 +91,16 @@ jobs:
         run: |
           go run ./examples/vulnerable-repo -out "$RUNNER_TEMP/demo-repo"
           set +e
-          ./vulngo repo "$RUNNER_TEMP/demo-repo" --offline --fail-on high --output-format json,sarif --output-dir smoke-repo
+          ./vulngo repo "$RUNNER_TEMP/demo-repo" --offline --fail-on high --output-format json,sarif --output-dir smoke-repo --sbom smoke-repo/bom.json
           code=$?
           set -e
           test "$code" -eq 1
           jq -e '[.findings[].rule_id] | index("secrets.hardcoded") and index("history.secret") and index("sql.string-built") and index("routes.unauthenticated")' smoke-repo/vulngo-report.json
           jq -e '[.findings[].rule_id] | index("passwords.weak-hash") and index("docker.db-port-exposed") and index("config.debug-enabled") and index("pii.cvv-stored")' smoke-repo/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("injection.command") and index("injection.open-redirect") and index("dbrules.firebase-open") and index("infra.gha-pwn-request")' smoke-repo/vulngo-report.json
+          jq -e '[.findings[] | select(.rule_id == "sql.string-built" and .severity == "high")] | length >= 1' smoke-repo/vulngo-report.json
           jq -e '[.checks[] | select(.status != "ok")] | length == 0' smoke-repo/vulngo-report.json
           jq -e '.summary.files > 5 and .repo != null' smoke-repo/vulngo-report.json
           jq -e '[.runs[0].results[] | select(.locations[0].physicalLocation.region.startLine > 0)] | length > 10' smoke-repo/vulngo-report.sarif
           ! grep -q "4eC39HqLyjWDarjtT1zdp7dc" smoke-repo/vulngo-report.json
+          jq -e '.bomFormat == "CycloneDX" and ([.components[].purl] | index("pkg:npm/lodash@4.17.15"))' smoke-repo/bom.json

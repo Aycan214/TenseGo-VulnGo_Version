@@ -239,6 +239,13 @@ func resolverRules(m map[string]string) string {
 	return strings.Join(rules, ", ")
 }
 
+// StorageItem is a localStorage or sessionStorage key that holds a token.
+type StorageItem struct {
+	Area string `json:"area"`
+	Key  string `json:"key"`
+	JWT  bool   `json:"jwt"`
+}
+
 // Vitals are lab measurements of the page load on an emulated mid-range phone
 // on a slow 4G connection.
 type Vitals struct {
@@ -280,6 +287,8 @@ type ContrastIssue struct {
 
 // Page is the result of rendering one URL.
 type Page struct {
+	// Keyboard is the Tab walk through the page (RenderOptions.Keyboard).
+	Keyboard   *KeyboardResult
 	URL        string // final URL after redirects
 	Title      string
 	HTML       string // the DOM after JavaScript ran
@@ -316,7 +325,12 @@ type Page struct {
 	Interstitial     string // popup covering the first screen, if any
 	Images           []Image
 	BlockingFonts    []string // web fonts without font-display (text invisible while loading)
-	DPR              float64
+	// Storage lists web storage keys that hold tokens (names only).
+	Storage []StorageItem
+	// ScriptCPU is the main-thread JavaScript time per script host in ms
+	// (RenderOptions.CPUProfile).
+	ScriptCPU map[string]float64
+	DPR       float64
 }
 
 // RenderOptions select what a render measures.
@@ -336,7 +350,13 @@ type RenderOptions struct {
 	// ClickReject clicks the cookie banner's Reject button after the page
 	// settled and records what happens next (opt-in: it is an interaction).
 	ClickReject bool
-	Timeout     time.Duration
+	// CPUProfile samples the main thread during the load and reports the
+	// JavaScript time per script host (Page.ScriptCPU).
+	CPUProfile bool
+	// Keyboard presses Tab through the page at the end of the render and
+	// records focus indicators, traps and the skip link.
+	Keyboard bool
+	Timeout  time.Duration
 }
 
 const (
@@ -423,6 +443,11 @@ func (b *Browser) Render(ctx context.Context, rawURL string, ro RenderOptions) (
 		if _, err := cdp.Call(ctx, t, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: vitalsScript}); err != nil {
 			return err
 		}
+		if ro.CPUProfile {
+			if err := startCPUProfile(ctx, t); err != nil {
+				return err
+			}
+		}
 		if len(b.opts.Headers) > 0 && b.opts.TargetHost != "" {
 			return b.injectHeaders(ctx, tab, t)
 		}
@@ -441,6 +466,10 @@ func (b *Browser) Render(ctx context.Context, rawURL string, ro RenderOptions) (
 		maxWait = 12 * time.Second
 	}
 	col.waitQuiet(run, quietFor, maxWait)
+	var scriptCPU map[string]float64
+	if ro.CPUProfile {
+		scriptCPU = stopCPUProfile(run)
+	}
 
 	raw, err := chromedp.Run(run, chromedp.Evaluate[string](collectScript))
 	if err != nil {
@@ -470,6 +499,7 @@ func (b *Browser) Render(ctx context.Context, rawURL string, ro RenderOptions) (
 		Images   []Image         `json:"images"`
 		Fonts    []string        `json:"blockingFonts"`
 		DPR      float64         `json:"dpr"`
+		Storage  []StorageItem   `json:"storage"`
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return nil, fmt.Errorf("browser: decode page data: %w", err)
@@ -483,7 +513,7 @@ func (b *Browser) Render(ctx context.Context, rawURL string, ro RenderOptions) (
 		Contrast: out.Contrast, ContrastChecked: out.Checked, ContrastFailing: out.Failing,
 		Viewport: out.Viewport, ScrollWidth: out.Scroll, WideElements: out.Wide, TapTargets: out.Targets,
 		SmallTargets: out.Small, SmallTargetCount: out.SmallN, TextChars: out.Chars, SmallTextChars: out.SmallTxt,
-		Interstitial: out.Popup, Images: out.Images, BlockingFonts: out.Fonts, DPR: out.DPR,
+		Interstitial: out.Popup, Images: out.Images, BlockingFonts: out.Fonts, DPR: out.DPR, Storage: out.Storage, ScriptCPU: scriptCPU,
 	}
 	col.fill(p)
 	p.Desktop = ro.Desktop
@@ -545,6 +575,9 @@ func (b *Browser) Render(ctx context.Context, rawURL string, ro RenderOptions) (
 			col.mu.Unlock()
 			p.CookiesAfterReject = tabCookies(run, tab, siteOf(start.Hostname()))
 		}
+	}
+	if ro.Keyboard {
+		p.Keyboard, _ = keyboardProbe(run)
 	}
 	return p, nil
 }

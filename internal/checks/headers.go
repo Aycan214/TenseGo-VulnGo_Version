@@ -67,7 +67,7 @@ func (headersCheck) Description() string {
 	return "HSTS, Content-Security-Policy, clickjacking protection, nosniff, Referrer-Policy"
 }
 func (headersCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleHSTSMissing, ruleHSTSWeak, ruleCSPMissing, ruleCSPUnsafe, ruleClickjacking, ruleNoSniff, ruleReferrer, ruleModernHeaders}
+	return []scanner.Rule{ruleHSTSMissing, ruleHSTSWeak, ruleHSTSPreload, ruleCSPMissing, ruleCSPUnsafe, ruleClickjacking, ruleNoSniff, ruleReferrer, ruleModernHeaders}
 }
 
 func (headersCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -85,6 +85,8 @@ func (headersCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Findi
 			findings = append(findings, profile.adjust(scanner.NewFinding(ruleHSTSMissing, page, "no Strict-Transport-Security header", "")))
 		} else if age, ok := hstsMaxAge(hsts); ok && age < 15552000 {
 			findings = append(findings, scanner.NewFinding(ruleHSTSWeak, page, "Strict-Transport-Security: "+hsts, ""))
+		} else if f, ok := hstsPreload(page, hsts); ok {
+			findings = append(findings, f)
 		}
 	}
 
@@ -136,6 +138,32 @@ func headerEvidence(name, value string) string {
 		return "no " + name + " header"
 	}
 	return name + ": " + value
+}
+
+var ruleHSTSPreload = scanner.Rule{
+	ID: "headers.hsts-preload", Title: "HSTS preload not set up correctly", Severity: scanner.SeverityInfo, CWE: "CWE-319", OWASP: owaspA05,
+	Description: "Browsers ship a list of domains that are only ever opened over HTTPS (the HSTS preload list), which protects even the very first visit. The header asks for preload but doesn't meet the requirements, or meets them without asking.",
+	Remediation: "Send max-age=31536000; includeSubDomains; preload on the bare domain (after checking every subdomain works over HTTPS), then submit it at hstspreload.org.",
+	References:  []string{"https://hstspreload.org/"},
+}
+
+// hstsPreload checks the preload requirements: max-age of a year or more,
+// includeSubDomains and the preload directive.
+func hstsPreload(page, hsts string) (scanner.Finding, bool) {
+	low := strings.ToLower(hsts)
+	age, _ := hstsMaxAge(hsts)
+	sub := strings.Contains(low, "includesubdomains")
+	pre := strings.Contains(low, "preload")
+	eligible := age >= 31536000 && sub
+	switch {
+	case pre && !eligible:
+		f := scanner.NewFinding(ruleHSTSPreload, page, "Strict-Transport-Security: "+hsts+" asks for preload but needs max-age of at least 31536000 and includeSubDomains", "invalid")
+		f.Severity = scanner.SeverityLow
+		return f, true
+	case eligible && !pre:
+		return scanner.NewFinding(ruleHSTSPreload, page, "Strict-Transport-Security: "+hsts+" meets the preload requirements; add preload and submit the domain to protect first visits", "eligible"), true
+	}
+	return scanner.Finding{}, false
 }
 
 func hstsMaxAge(v string) (int, bool) {

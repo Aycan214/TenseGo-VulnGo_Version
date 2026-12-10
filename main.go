@@ -12,6 +12,8 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -157,6 +159,9 @@ func run(args []string) int {
 	browserPages := fs.Int("browser-pages", 0, "Crawled pages to render in the browser (0 = every crawled page; lower it for faster scans)")
 	consentTest := fs.Bool("consent-test", false, "Browser mode: click the cookie banner's Reject button and check that tracking stops (an interaction, so off by default)")
 	repoDir := fs.String("repo", "", "Repo mode: the project's source code, a folder or a Git link (https://github.com/owner/repo, also .../tree/branch/folder); adds the code checks (secrets, git history, vulnerable dependencies, password hashing, SQL, routes, Docker, ...). Without a URL only the code is scanned")
+	diffBase := fs.String("diff-base", "", "Repo mode, for pull requests: report code findings only on lines changed since this branch, tag or commit (e.g. origin/main)")
+	importSARIF := fs.String("import-sarif", "", "Comma-separated SARIF files from other tools (CodeQL, Semgrep, ...) to merge into the report, score and gate")
+	sbomPath := fs.String("sbom", "", "Repo mode: write a CycloneDX SBOM (JSON) of the packages in the lockfiles to this file")
 	offline := fs.Bool("offline", false, "Repo mode: don't query OSV and deps.dev for known vulnerabilities and licenses (package names never leave the machine)")
 	oldURLs := fs.String("old-urls", "", "Site migration: file with the old site's URLs (one per line, or a sitemap.xml) or the URL of its sitemap; every old path must still work on the new site")
 	only := fs.String("only", "", "Comma-separated check IDs to run (see --list-checks)")
@@ -274,6 +279,12 @@ func run(args []string) int {
 	if err != nil {
 		return usageError(err.Error())
 	}
+	if strings.TrimSpace(*diffBase) != "" && !hasRepo {
+		return usageError("--diff-base needs the code: add --repo <folder or link> (or use vulngo repo)")
+	}
+	if strings.TrimSpace(*sbomPath) != "" && !hasRepo {
+		return usageError("--sbom needs the code: add --repo <folder or link> (or use vulngo repo)")
+	}
 	if selected = checks.ForMode(selected, hasSite, hasRepo); len(selected) == 0 {
 		if hasSite {
 			return usageError("no checks selected: code checks need --repo")
@@ -360,6 +371,40 @@ func run(args []string) int {
 		}})
 	}
 
+	if list := splitCSV(*importSARIF); len(list) > 0 {
+		imported, rules, tools, err := reporter.ImportSARIF(list)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			return exitError
+		}
+		rep.Findings = append(rep.Findings, imported...)
+		rep.Rules = append(rep.Rules, rules...)
+		rep.Checks = append(rep.Checks, scanner.CheckResult{ID: "import", Name: "Imported: " + strings.Join(tools, ", "), Category: scanner.CategoryCode, Status: scanner.StatusOK, Findings: len(imported)})
+		scanner.SortFindings(rep.Findings)
+		fmt.Fprintf(human, "Imported %d finding(s) from %s\n", len(imported), strings.Join(tools, ", "))
+	}
+	if base := strings.TrimSpace(*diffBase); base != "" {
+		cb, err := t.Codebase(ctx)
+		if err == nil && cb != nil {
+			var changed map[string][][2]int
+			if changed, err = cb.ChangedLines(ctx, base); err == nil {
+				kept, hidden := rep.Findings[:0], 0
+				for _, f := range rep.Findings {
+					if !f.IsCode() || f.URL == "." || codebase.InRanges(changed[f.URL], f.Line) {
+						kept = append(kept, f)
+					} else {
+						hidden++
+					}
+				}
+				rep.Findings = kept
+				fmt.Fprintf(human, "--diff-base %s: %d code finding(s) outside the changed lines hidden\n", base, hidden)
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			return exitError
+		}
+	}
 	if cfg != nil {
 		for _, s := range rep.ApplySuppressions(cfg.ignore, time.Now()) {
 			fmt.Fprintf(os.Stderr, "Warning: the ignore entry for %s in %s expired on %s, so its findings are reported again\n", s.Rule, cfg.path, s.Until.Format("2006-01-02"))
@@ -376,6 +421,21 @@ func run(args []string) int {
 		exitCode = exitError
 	}
 
+	if p := strings.TrimSpace(*sbomPath); p != "" {
+		if cb, err := t.Codebase(ctx); err != nil || cb == nil {
+			fail("SBOM: the repository could not be read: %v", err)
+		} else {
+			pkgs, _ := cb.Packages()
+			name := strings.TrimSuffix(path.Base(filepath.ToSlash(t.RepoName())), ".git")
+			if data, err := reporter.CycloneDX(name, pkgs, time.Now()); err != nil {
+				fail("SBOM: %v", err)
+			} else if err := reporter.WriteFile(p, data); err != nil {
+				fail("%v", err)
+			} else {
+				fmt.Fprintf(human, "SBOM (%d packages, CycloneDX) written to %s\n", len(pkgs), p)
+			}
+		}
+	}
 	if *badgePath != "" {
 		if err := reporter.WriteFile(*badgePath, reporter.RenderBadge(rep)); err != nil {
 			fail("%v", err)
@@ -441,6 +501,16 @@ func offerBrowserInstall(ctx context.Context, explicit string) {
 	default:
 		fmt.Println("Continuing without the browser checks (run `vulngo install-browser` later).")
 	}
+}
+
+func splitCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func usageError(msg string) int {

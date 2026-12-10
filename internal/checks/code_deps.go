@@ -40,6 +40,12 @@ var (
 		Remediation: "Upgrade to the fixed version shown (npm update / npm audit fix, composer update, pip install -U, go get, bundle update), run the tests, and commit the new lockfile.",
 		References:  []string{"https://osv.dev/"},
 	}
+	ruleDepsMalicious = scanner.Rule{
+		ID: "deps.malicious", Title: "Known malicious package", Severity: scanner.SeverityCritical, CWE: "CWE-506", OWASP: "A08:2021",
+		Description: "A package in the lockfile is listed as malicious in the OSV database (OpenSSF Malicious Packages): typosquats and hijacked packages that steal environment variables, keys and crypto wallets, often while being installed. It is dangerous even as a development dependency, because it runs on developer machines and in CI.",
+		Remediation: "Remove the package and reinstall from a clean lockfile; treat every machine and CI runner that installed it as compromised: rotate the secrets they had access to (npm, GitHub, cloud and API tokens, .env values).",
+		References:  []string{"https://github.com/ossf/malicious-packages"},
+	}
 	ruleDepsUnlocked = scanner.Rule{
 		ID: "deps.no-lockfile", Title: "Dependencies are not pinned", Severity: scanner.SeverityLow, CWE: "CWE-1357", OWASP: "A06:2021",
 		Description: "A manifest has no lockfile (or requirements without exact versions), so every install can pull different, possibly compromised or vulnerable versions, and vulnerabilities can't be checked precisely.",
@@ -105,7 +111,7 @@ func (depsCheck) Description() string {
 	return "Packages in npm, yarn, pnpm, pip/poetry/uv/Pipfile, Composer, Go, Ruby, Cargo, Maven/Gradle and NuGet lockfiles with known CVEs (OSV database: package names and versions are sent to api.osv.dev unless --offline), manifests without a lockfile"
 }
 func (depsCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleDepsVulnerable, ruleDepsUnlocked, ruleDepsSummary}
+	return []scanner.Rule{ruleDepsMalicious, ruleDepsVulnerable, ruleDepsUnlocked, ruleDepsSummary}
 }
 
 func (depsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -146,6 +152,11 @@ func (depsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding,
 	var vulnFindings []scanner.Finding
 	for i, p := range queried {
 		if len(ids[i]) == 0 {
+			continue
+		}
+		if f, ok := maliciousFinding(p, ids[i], details); ok {
+			vulnerable++
+			vulnFindings = append(vulnFindings, f)
 			continue
 		}
 		f, ok := packageFinding(p, ids[i], details)
@@ -295,6 +306,28 @@ func apiJSON(ctx context.Context, method, rawURL string, body []byte, into any) 
 		return fmt.Errorf("%s answered %d", req.URL.Host, resp.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(into)
+}
+
+// maliciousFinding reports a package that OSV lists as malicious (MAL-).
+func maliciousFinding(p codebase.Package, ids []string, details map[string]*osvVuln) (scanner.Finding, bool) {
+	for _, id := range ids {
+		if !strings.HasPrefix(id, "MAL-") {
+			continue
+		}
+		ev := fmt.Sprintf("%s %s is a known malicious package (%s", p.Name, p.Version, id)
+		if v := details[id]; v != nil && v.Summary != "" {
+			ev += ": " + truncateText(v.Summary, 80)
+		}
+		ev += ")"
+		if p.Dev {
+			ev += "; it is a dev dependency, but it runs on every machine that installs it"
+		}
+		f := scanner.NewCodeFinding(ruleDepsMalicious, p.File, p.Line, ev, p.Ecosystem+"|"+p.Name+"|"+p.Version)
+		f.Title = fmt.Sprintf("Malicious package: %s %s", p.Name, p.Version)
+		f.References = []string{"https://osv.dev/vulnerability/" + id}
+		return f, true
+	}
+	return scanner.Finding{}, false
 }
 
 // packageFinding summarises the advisories of one package.

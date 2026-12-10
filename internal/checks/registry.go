@@ -49,6 +49,7 @@ func Site() []scanner.Check {
 		Accessibility(),
 		Contrast(),
 		WCAG(),
+		Keyboard(),
 		Vitals(),
 		Assets(),
 		Quality(),

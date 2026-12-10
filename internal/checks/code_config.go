@@ -410,7 +410,7 @@ func (sessionsCheck) Description() string {
 	return "Login, sign-up and password reset without rate limiting, CSRF protection turned off, JWTs without expiry or signature verification, very long session lifetimes, session cookie flags turned off"
 }
 func (sessionsCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleSessionsRateLimit, ruleSessionsCSRF, ruleSessionsJWTExpiry, ruleSessionsJWTVerify, ruleSessionsLong, ruleSessionsCookie}
+	return []scanner.Rule{ruleSessionsRateLimit, ruleSessionsCSRF, ruleSessionsJWTExpiry, ruleSessionsJWTVerify, ruleSessionsLong, ruleSessionsCookie, ruleWeakRandom}
 }
 
 func (sessionsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -484,6 +484,7 @@ func (sessionsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Find
 	findings = append(findings, hitFindings(ruleSessionsJWTVerify, findPatterns(r, jwtUnverify), lineEvidence)...)
 	findings = append(findings, hitFindings(ruleSessionsLong, findPatterns(r, longLifetime), lineEvidence)...)
 	findings = append(findings, hitFindings(ruleSessionsCookie, findPatterns(r, cookieOff), lineEvidence)...)
+	findings = append(findings, hitFindings(ruleWeakRandom, weakRandomHits(r), lineEvidence)...)
 	return findings, ctx.Err()
 }
 
@@ -855,7 +856,21 @@ func nodeEnvFindings(r *codebase.Repo) []scanner.Finding {
 func missingHeaders(r *codebase.Repo) (string, string) {
 	fw := strings.Join(r.Frameworks(), ",")
 	headerCode := regexp.MustCompile(`(?i)Content-Security-Policy|X-Frame-Options|Strict-Transport-Security|helmet`)
+	// Headers set by the hosting platform count as configured.
+	hostFile := ""
+	for _, p := range []string{"vercel.json", "netlify.toml", "_headers", "public/_headers", "static/_headers", "firebase.json", "staticwebapp.config.json"} {
+		if f := r.File(p); f != nil {
+			if headerCode.MatchString(f.Text()) {
+				return "", ""
+			}
+			if hostFile == "" {
+				hostFile = p
+			}
+		}
+	}
 	switch {
+	case fw == "" && hostFile != "":
+		return "static site with " + hostFile + " but no security headers configured (add a headers block / _headers file)", hostFile
 	case strings.Contains(fw, "express") && !r.HasDep("npm", "helmet") && !repoContains(r, jsLangs, headerCode):
 		return "Express app without helmet or security headers set in code", "package.json"
 	case strings.Contains(fw, "next") && !strings.Contains(fw, "express"):

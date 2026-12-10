@@ -80,6 +80,7 @@ jobs:
           jq -e '[.findings[].rule_id] | index("legal.newsletter-consent") and index("legal.form-notice-missing")' smoke/vulngo-report.json
           jq -e '[.findings[] | select(.rule_id == "migration.missing-redirects" and .severity == "high")] | length == 1' smoke/vulngo-report.json
           jq -e '[.findings[].rule_id] | index("migration.temporary-redirects") and index("migration.redirect-chains")' smoke/vulngo-report.json
+          jq -e '[.findings[].rule_id] | index("content.payment-test-mode") and index("content.form-spam") and index("performance.dev-build")' smoke/vulngo-report.json
           # A report compared with itself has no differences.
           ./vulngo diff --fail-on low smoke/vulngo-report.json smoke/vulngo-report.json | grep -q "Only in B (0)"
 

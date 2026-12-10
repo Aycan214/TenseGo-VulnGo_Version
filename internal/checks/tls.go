@@ -65,7 +65,7 @@ func (tlsCheck) Description() string {
 	return "HTTPS usage, HTTP->HTTPS redirect, certificate trust and expiry, legacy TLS versions"
 }
 func (tlsCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleNoHTTPS, ruleNoHTTPSRedirect, ruleCertInvalid, ruleCertExpired, ruleCertExpiring, ruleLegacyTLS}
+	return []scanner.Rule{ruleNoHTTPS, ruleNoHTTPSRedirect, ruleCertInvalid, ruleCertExpired, ruleCertExpiring, ruleLegacyTLS, ruleIncompleteChain}
 }
 
 func (tlsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -88,6 +88,21 @@ func (tlsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, 
 	var findings []scanner.Finding
 	var modernErr error
 
+	// The chain exactly as the server sends it. Verification can't tell: on
+	// Windows and macOS the system verifier downloads a missing intermediate
+	// (like browsers do), while curl, Node, Python, Java and webhooks fail.
+	var presented []*x509.Certificate
+	if !local {
+		probe := &tls.Config{ServerName: host, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} //nolint:gosec // reading the presented chain only
+		if st, err := handshake(ctx, t, addr, probe); err == nil {
+			presented = st.PeerCertificates
+		}
+	}
+	chainMissing := incompleteChain(presented)
+	if chainMissing {
+		findings = append(findings, scanner.NewFinding(ruleIncompleteChain, origin, chainEvidence(presented), ""))
+	}
+
 	state, err := handshake(ctx, t, addr, &tls.Config{ServerName: host, RootCAs: t.RootCAs(), MinVersion: tls.VersionTLS12})
 	switch {
 	case err == nil:
@@ -105,7 +120,7 @@ func (tlsCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, 
 		var invalid x509.CertificateInvalidError
 		if errors.As(err, &invalid) && invalid.Reason == x509.Expired {
 			findings = append(findings, scanner.NewFinding(ruleCertExpired, origin, err.Error(), ""))
-		} else {
+		} else if !chainMissing { // the missing intermediate is the reason, already reported
 			f := scanner.NewFinding(ruleCertInvalid, origin, err.Error(), "")
 			if local {
 				f.Severity = scanner.SeverityInfo // self-signed dev certificates are normal locally

@@ -70,7 +70,7 @@ func (contentCheck) Description() string {
 	return "Starter template titles and icons, test or dummy content, outdated copyright year, missing contact details, broken links to other sites"
 }
 func (contentCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleDefaultTitle, ruleTestContent, ruleCopyrightYear, ruleContactMissing, ruleExternalLinks}
+	return []scanner.Rule{ruleDefaultTitle, ruleTestContent, ruleCopyrightYear, ruleContactMissing, ruleExternalLinks, rulePaymentTestMode, ruleFormSpam}
 }
 
 func (contentCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -150,6 +150,12 @@ func (contentCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Findi
 		findings = append(findings, f)
 	}
 	if f, ok := externalLinks(ctx, t, s, total); ok {
+		findings = append(findings, f)
+	}
+	if f, ok := paymentTestMode(ctx, t, s); ok {
+		findings = append(findings, f)
+	}
+	if f, ok := formsWithoutSpamProtection(t, s, total); ok {
 		findings = append(findings, f)
 	}
 	return findings, ctx.Err()

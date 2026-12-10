@@ -67,7 +67,7 @@ func (performanceCheck) Description() string {
 	return "Compression, HTTP/2, response time, redirect chains, caching headers, page weight, render-blocking scripts, large images, images without dimensions"
 }
 func (performanceCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleCompression, ruleNoHTTP2, ruleSlowResponse, ruleRedirectChain, ruleCacheHeaders, ruleHeavyPage, ruleRenderBlocking, ruleLargeImages, ruleImageDimensions}
+	return []scanner.Rule{ruleCompression, ruleNoHTTP2, ruleSlowResponse, ruleRedirectChain, ruleCacheHeaders, ruleHeavyPage, ruleRenderBlocking, ruleLargeImages, ruleImageDimensions, ruleDevBuild}
 }
 
 func (performanceCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -171,6 +171,11 @@ func (performanceCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.F
 	}
 	if main.IsHTML() {
 		findings = append(findings, pageHints(ctx, t)...)
+		if s, err := siteCrawl(ctx, t); err == nil {
+			if f, ok := devBuild(ctx, t, s); ok {
+				findings = append(findings, f)
+			}
+		}
 	}
 	return findings, ctx.Err()
 }

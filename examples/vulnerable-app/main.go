@@ -24,7 +24,9 @@ import (
 // push protection) don't flag this repository.
 var (
 	fakeStripeKey = "sk_" + "live_" + strings.Repeat("4eC39HqLyjWDarjtT1zdp7dc", 1)
-	fakeDBPass    = "demo-" + "password"
+	// A Stripe test key in the production bundle: checkout takes no real money.
+	fakeStripeTestKey = "pk_" + "test_" + strings.Repeat("51DemoKq", 4)
+	fakeDBPass        = "demo-" + "password"
 	// A Supabase service_role JWT: the admin key that bypasses row-level
 	// security, shipped to the browser (a classic in AI-generated apps).
 	fakeServiceRole = jwtPart(`{"alg":"HS256","typ":"JWT"}`) + "." + jwtPart(`{"iss":"supabase","ref":"demo","role":"service_`+`role"}`) + "." + strings.Repeat("D", 43)
@@ -114,11 +116,11 @@ func main() {
 		w.Header().Set("Content-Type", "application/javascript")
 		// A cart call to an API route that doesn't exist, and a newsletter
 		// widget that crashes because its element is missing.
-		fmt.Fprintf(w, "const stripe = %q;\nconst supabaseAdmin = %q;\nconst API = \"http://localhost:3000/api\";\n"+
+		fmt.Fprintf(w, "const stripe = %q;\nconst supabaseAdmin = %q;\nconst stripePublic = %q;\nconst API = \"http://localhost:3000/api\";\n"+
 			"fetch('/api/listings/7').then(r => r.json()).then(l => console.log(l.title));\n"+
 			"fetch('/api/cart').then(r => r.json()).then(c => console.log(c.items.length)).catch(e => console.error('cart failed', e.message));\n"+
 			"document.querySelector('#newsletter').addEventListener('submit', () => {});\n"+
-			"console.log('checkout ready');\n//# sourceMappingURL=app.js.map\n", fakeStripeKey, fakeServiceRole)
+			"console.log('checkout ready');\n//# sourceMappingURL=app.js.map\n", fakeStripeKey, fakeServiceRole, fakeStripeTestKey)
 	})
 	html := func(body string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +181,8 @@ func main() {
 	})
 	mux.HandleFunc("/static/vendor.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript")
-		fmt.Fprint(w, "window.vendorReady = true;\n")
+		// A React development build shipped to production.
+		fmt.Fprint(w, "window.vendorReady = true;\nconsole.info('Download the React DevTools for a better development experience');\n")
 	})
 	mux.HandleFunc("/static/app.js.map", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

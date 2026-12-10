@@ -654,7 +654,7 @@ func (configCheck) Description() string {
 	return "Debug mode in shipped configuration (Django, Laravel, Flask, FastAPI, Rails, ASP.NET, Spring), NODE_ENV and dev servers in containers, database connections without TLS, certificate verification turned off, CORS with credentials for any origin, missing security headers (cross-checked with the live site when scanned together)"
 }
 func (configCheck) Rules() []scanner.Rule {
-	return []scanner.Rule{ruleConfigDebug, ruleConfigNodeEnv, ruleConfigDBTLS, ruleConfigTLSVerify, ruleConfigCORSCreds, ruleConfigCORSAny, ruleConfigHeaders}
+	return []scanner.Rule{ruleConfigDebug, ruleConfigNodeEnv, ruleConfigDBTLS, ruleConfigTLSVerify, ruleConfigCORSCreds, ruleConfigCORSAny, ruleConfigHeaders, ruleCodePaymentTest}
 }
 
 func (configCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Finding, error) {
@@ -760,6 +760,29 @@ func (configCheck) Run(ctx context.Context, t *scanner.Target) ([]scanner.Findin
 	if len(creds) == 0 {
 		findings = append(findings, hitFindings(ruleConfigCORSAny, findPatterns(r, corsAnyPatterns), lineEvidence)...)
 	}
+
+	// Payments left in test mode: hard-coded sandboxes (unless chosen by an
+	// environment switch) and test keys in production environment files.
+	var payTest []codeHit
+	for _, h := range findPatterns(r, codePaymentTest) {
+		if !envChosen(h.file.LineText(h.line), h.file.LineText(h.line-1)) {
+			payTest = append(payTest, h)
+		}
+	}
+	for _, f := range r.Files {
+		if f.Lang == "env" && prodEnvFile.MatchString(f.Path) {
+			for _, loc := range testKeyInEnv.FindAllStringIndex(f.Text(), 5) {
+				payTest = append(payTest, codeHit{file: f, line: f.Line(loc[0])})
+			}
+		}
+	}
+	findings = append(findings, hitFindings(ruleCodePaymentTest, payTest, func(h codeHit) string {
+		if h.file.Lang == "env" {
+			name, _, _ := strings.Cut(h.file.LineText(h.line), "=")
+			return strings.TrimSpace(name) + " in " + h.file.Path + " is a test or sandbox value"
+		}
+		return h.file.LineText(h.line)
+	})...)
 
 	// Security headers, cross-checked with the live site when it is scanned too.
 	if missing, where := missingHeaders(r); missing != "" {

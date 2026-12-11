@@ -5,7 +5,8 @@
 [![Version](https://img.shields.io/badge/version-v0.1.0-DE8B4B?style=flat-square)](https://github.com/Aycan214/TenseGo-VulnGo_Version/releases)
 [![Go](https://img.shields.io/badge/go-1.26+-6B8E7A?style=flat-square)](https://go.dev/)
 [![CI](https://github.com/Aycan214/TenseGo-VulnGo_Version/actions/workflows/ci.yml/badge.svg)](https://github.com/Aycan214/TenseGo-VulnGo_Version/actions/workflows/ci.yml)
-[![Checks](https://img.shields.io/badge/checks-50-ECEAE6?style=flat-square)](#what-it-checks)
+[![Checks](https://img.shields.io/badge/checks-50-6B8E7A?style=flat-square)](#what-it-checks)
+[![License: MIT](https://img.shields.io/badge/license-MIT-ECEAE6?style=flat-square)](./LICENSE)
 
 **vulngo** is a fast, single-binary launch preflight scanner written in Go.
 Point it at a staging or production URL, at your source code (a folder or a
@@ -714,12 +715,15 @@ responsible for complying with applicable laws and terms of service. The
 privacy and legal checks are hints for a review with your lawyer, not legal
 advice. The authors and Larch Studios assume no liability for misuse.
 
-## Contributing
+## Contributing & License
 
 Issues and pull requests are welcome. Run `go test ./...` before sending a
 change; the terminal demo above is recorded with
 [VHS](https://github.com/charmbracelet/vhs) and can be regenerated with
 `vhs docs/tapes/demo.tape`.
+
+vulngo is released under the [MIT License](./LICENSE). The bundled axe-core
+is licensed under MPL-2.0; see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 ## Third-party software
 
